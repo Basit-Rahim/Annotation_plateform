@@ -149,9 +149,12 @@ export function Submissions() {
         <span className="muted small-text">{visible.length} submission(s)</span>
       </div>
 
-      {visible.length === 0 ? (
-        <p className="muted">No submissions yet.</p>
-      ) : (
+      {!error && visible.length === 0 ? (
+        <p className="muted">
+          No submissions yet. When annotators submit Layer 1 or Layer 2 work, it will appear here. (Dashboard → Submitted
+          should match this count.)
+        </p>
+      ) : visible.length === 0 ? null : (
         <table className="data">
           <thead>
             <tr>

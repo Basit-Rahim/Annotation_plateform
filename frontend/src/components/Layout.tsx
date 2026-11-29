@@ -1,5 +1,9 @@
 import { NavLink, Outlet, useNavigate } from 'react-router-dom'
+import { USE_DEMO_BACKEND } from '../api/client'
 import { useAuth } from './AuthProvider'
+
+/** Pages that call APIs only implemented in mockBackend (or not yet on the real server). */
+const DEMO_ONLY = new Set(['/admin/upload', '/admin/kobo', '/admin/assignments', '/admin/layer-2-options'])
 
 const ADMIN_LINKS = [
   { to: '/admin', label: 'Dashboard', end: true },
@@ -19,7 +23,9 @@ const ANNOTATOR_LINKS = [{ to: '/queue', label: 'My queue', end: true }]
 export function Layout() {
   const { user, logout } = useAuth()
   const navigate = useNavigate()
-  const links = user?.role === 'admin' ? ADMIN_LINKS : ANNOTATOR_LINKS
+  const links = (user?.role === 'admin' ? ADMIN_LINKS : ANNOTATOR_LINKS).filter(
+    (l) => USE_DEMO_BACKEND || !DEMO_ONLY.has(l.to),
+  )
 
   async function onLogout() {
     await logout()

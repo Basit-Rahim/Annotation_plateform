@@ -25,7 +25,9 @@ import type {
 import { demoApi, downloadDemoExport } from './mockBackend'
 
 export const API_BASE = (import.meta.env.VITE_API_BASE_URL ?? '').replace(/\/$/, '')
-const USE_DEMO_BACKEND = import.meta.env.VITE_DEMO_BACKEND === 'true' || (import.meta.env.DEV && !API_BASE)
+/** True only for local demo / mockBackend — never on the production build. */
+export const USE_DEMO_BACKEND =
+  import.meta.env.VITE_DEMO_BACKEND === 'true' || (import.meta.env.DEV && !API_BASE)
 
 /** Absolute/data/blob URLs pass through; relative paths get the API base. */
 export function resolveAudioUrl(path: string): string {

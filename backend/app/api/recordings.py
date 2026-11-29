@@ -27,7 +27,9 @@ def stats(db: Session = Depends(get_db), _: User = Depends(require_admin)) -> St
         tasks_available=task_counts.get(STATUS_AVAILABLE, 0),
         tasks_in_progress=task_counts.get(STATUS_CHECKED_OUT, 0),
         tasks_submitted=task_counts.get(STATUS_SUBMITTED, 0),
-        annotators=db.scalar(select(func.count()).select_from(User).where(User.role == ROLE_ANNOTATOR)),
+        annotators=db.scalar(
+            select(func.count()).select_from(User).where(User.role == ROLE_ANNOTATOR, User.is_active.is_(True))
+        ),
         last_export_at=last_export,
     )
 

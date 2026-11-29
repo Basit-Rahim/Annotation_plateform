@@ -62,7 +62,7 @@ export function AdminDashboard() {
     ['Available tasks', stats?.tasks_available],
     ['In progress', stats?.tasks_in_progress],
     ['Submitted', stats?.tasks_submitted],
-    ['Annotators', stats?.annotators],
+    ['Active annotators', stats?.annotators],
   ]
 
   return (

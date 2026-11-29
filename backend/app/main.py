@@ -6,7 +6,7 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from starlette.middleware.sessions import SessionMiddleware
 
-from app.api import annotations, audio, auth, export, passages, recordings, tasks, users
+from app.api import annotations, audio, auth, export, passages, recordings, submissions, tasks, taxonomy_api, users
 from app.config import get_settings
 from app.db import SessionLocal
 from app.services.checkout import expire_leases
@@ -52,7 +52,7 @@ def create_app() -> FastAPI:
         allow_headers=["*"],
         expose_headers=["Content-Disposition", "Content-Range", "Accept-Ranges"],
     )
-    for module in (auth, users, passages, recordings, tasks, annotations, audio, export):
+    for module in (auth, users, passages, recordings, tasks, annotations, audio, export, submissions, taxonomy_api):
         app.include_router(module.router)
 
     @app.get("/api/health", tags=["health"])
