@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react'
 import { useLocation, useNavigate } from 'react-router-dom'
-import { api, ApiError, errorMessage, USE_DEMO_BACKEND } from '../api/client'
+import { api, ApiError, errorMessage } from '../api/client'
 import type { Layer, Task } from '../api/types'
 import { Alert } from '../components/Alert'
 import { useAuth } from '../components/AuthProvider'
@@ -101,36 +101,32 @@ export function AnnotatorQueue() {
         </div>
       )}
 
-      {(USE_DEMO_BACKEND || assigned.length > 0) && (
-        <>
-          <h2>Assigned to me</h2>
-          {assigned.length === 0 ? (
-            <p className="muted">No available tasks are currently assigned to you.</p>
-          ) : (
-            <table className="data">
-              <thead>
-                <tr>
-                  <th>Layer</th>
-                  <th>Passage</th>
-                  <th>Recording</th>
-                  <th>Duration</th>
-                </tr>
-              </thead>
-              <tbody>
-                {assigned.map((t) => (
-                  <tr key={t.id}>
-                    <td>{LAYER_LABEL[t.layer]}</td>
-                    <td>{t.passage_code}</td>
-                    <td>
-                      <code title={t.recording_id}>{t.recording_id.slice(0, 8)}</code>
-                    </td>
-                    <td>{t.duration_seconds != null ? `${t.duration_seconds.toFixed(1)}s` : '—'}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          )}
-        </>
+      <h2>Assigned to me</h2>
+      {assigned.length === 0 ? (
+        <p className="muted">No available tasks are currently assigned to you.</p>
+      ) : (
+        <table className="data">
+          <thead>
+            <tr>
+              <th>Layer</th>
+              <th>Passage</th>
+              <th>Recording</th>
+              <th>Duration</th>
+            </tr>
+          </thead>
+          <tbody>
+            {assigned.map((t) => (
+              <tr key={t.id}>
+                <td>{LAYER_LABEL[t.layer]}</td>
+                <td>{t.passage_code}</td>
+                <td>
+                  <code title={t.recording_id}>{t.recording_id.slice(0, 8)}</code>
+                </td>
+                <td>{t.duration_seconds != null ? `${t.duration_seconds.toFixed(1)}s` : '—'}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
       )}
     </>
   )

@@ -146,7 +146,8 @@ export function UploadPassage() {
     <>
       <h1>Upload passage + recordings</h1>
       <p className="muted">
-        Create a passage and attach one or more audio recordings in a single step. Each recording gets a Layer 1 and
+        Create a passage and attach one or more audio recordings in a single step. On production, prefer{' '}
+        <b>Passages</b> + <b>Ingest audio</b> until the upload API is enabled. Each recording gets a Layer 1 and
         Layer 2 task.
       </p>
       <Alert kind="error">{error}</Alert>

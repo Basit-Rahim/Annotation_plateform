@@ -161,8 +161,8 @@ export function KoboImport() {
     <>
       <h1>Kobo import</h1>
       <p className="muted">
-        Pull submissions from <b>kobotoolbox.org</b> (live) and save passages, audio, and annotation tasks into your{' '}
-        <b>local browser DB</b>. Token stays in this browser only.
+        Pull submissions from <b>kobotoolbox.org</b> and import passages, audio, and annotation tasks. Live credentials
+        stay in this browser; the server must expose the Kobo admin APIs for import to persist in production.
       </p>
       <Alert kind="error">{error}</Alert>
       <Alert kind="success">{success}</Alert>

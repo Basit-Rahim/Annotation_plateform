@@ -17,19 +17,24 @@ export function Assignments() {
   const [busy, setBusy] = useState(false)
 
   const load = useCallback(async () => {
+    setError(null)
     try {
-      const [users, passageList, recordingList] = await Promise.all([
-        api.users(),
-        api.passages(),
-        api.assignableRecordings(),
-      ])
+      const [users, passageList] = await Promise.all([api.users(), api.passages()])
       const activeAnnotators = users.filter((u) => u.role === 'annotator' && u.is_active)
       setAnnotators(activeAnnotators)
       setPassages(passageList)
-      setRecordings(recordingList)
       setAnnotatorId((current) => current || activeAnnotators[0]?.id || '')
     } catch (err) {
       setError(errorMessage(err))
+      return
+    }
+    try {
+      setRecordings(await api.assignableRecordings())
+    } catch (err) {
+      setRecordings([])
+      setError(
+        `${errorMessage(err)} — assignment APIs are not on this server yet. Active annotators still load from Users.`,
+      )
     }
   }, [])
 
@@ -97,7 +102,9 @@ export function Assignments() {
           <label className="field">
             Annotator
             <select required value={annotatorId} onChange={(e) => setAnnotatorId(e.target.value)}>
-              {annotators.length === 0 && <option value="">No active annotators</option>}
+              {annotators.length === 0 && (
+                <option value="">No active annotators — create one under Users</option>
+              )}
               {annotators.map((a) => (
                 <option key={a.id} value={a.id}>
                   {a.email}
