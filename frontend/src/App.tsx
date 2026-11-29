@@ -4,12 +4,17 @@ import { Layout } from './components/Layout'
 import { RoleGuard } from './components/RoleGuard'
 import { AdminDashboard } from './pages/AdminDashboard'
 import { AnnotatorQueue } from './pages/AnnotatorQueue'
+import { Assignments } from './pages/Assignments'
 import { Export } from './pages/Export'
 import { Ingest } from './pages/Ingest'
+import { KoboImport } from './pages/KoboImport'
 import { Layer1 } from './pages/Layer1'
 import { Layer2 } from './pages/Layer2'
+import { Layer2Options } from './pages/Layer2Options'
 import { Login } from './pages/Login'
 import { Passages } from './pages/Passages'
+import { Submissions } from './pages/Submissions'
+import { UploadPassage } from './pages/UploadPassage'
 import { Users } from './pages/Users'
 
 function Home() {
@@ -31,8 +36,13 @@ export function App() {
       >
         <Route path="/admin" element={<AdminDashboard />} />
         <Route path="/admin/passages" element={<Passages />} />
+        <Route path="/admin/upload" element={<UploadPassage />} />
+        <Route path="/admin/kobo" element={<KoboImport />} />
         <Route path="/admin/ingest" element={<Ingest />} />
         <Route path="/admin/users" element={<Users />} />
+        <Route path="/admin/assignments" element={<Assignments />} />
+        <Route path="/admin/submissions" element={<Submissions />} />
+        <Route path="/admin/layer-2-options" element={<Layer2Options />} />
         <Route path="/admin/export" element={<Export />} />
       </Route>
       <Route

@@ -1,5 +1,5 @@
-import { Fragment } from 'react'
-import { ERROR_TAGS, type Token } from '../api/types'
+import { Fragment, useMemo } from 'react'
+import type { ErrorTag, Token } from '../api/types'
 import { InsertionSlot } from './InsertionSlot'
 
 export interface Judgement {
@@ -12,22 +12,21 @@ export function isJudged(j: Judgement | undefined): boolean {
   return j.is_error ? j.error_tag !== null : true
 }
 
-const TAG_BY_CODE = Object.fromEntries(ERROR_TAGS.map((t) => [t.code, t]))
-
 /** Picking a tag implies the chip; picking a chip clears a tag that contradicts it. */
-function withTag(j: Judgement, tag: string | null): Judgement {
-  const counts = tag ? TAG_BY_CODE[tag]?.countsAsError : null
+function withTag(j: Judgement, tag: string | null, byCode: Record<string, ErrorTag>): Judgement {
+  const counts = tag ? byCode[tag]?.countsAsError : null
   return { error_tag: tag, is_error: counts === true ? true : counts === false ? false : j.is_error }
 }
 
-function withChip(j: Judgement, isError: boolean): Judgement {
-  const counts = j.error_tag ? TAG_BY_CODE[j.error_tag]?.countsAsError : null
+function withChip(j: Judgement, isError: boolean, byCode: Record<string, ErrorTag>): Judgement {
+  const counts = j.error_tag ? byCode[j.error_tag]?.countsAsError : null
   const keepTag = counts === null || counts === undefined ? false : counts === isError
   return { is_error: isError, error_tag: keepTag ? j.error_tag : null }
 }
 
 interface Props {
   tokens: Token[]
+  tags: ErrorTag[]
   judgements: Record<number, Judgement>
   insertions: Record<number, string[]>
   onJudgement: (wordIndex: number, j: Judgement) => void
@@ -37,7 +36,9 @@ interface Props {
 const EMPTY: Judgement = { is_error: null, error_tag: null }
 const COLS = 4
 
-export function PassageGrid({ tokens, judgements, insertions, onJudgement, onInsertions }: Props) {
+export function PassageGrid({ tokens, tags, judgements, insertions, onJudgement, onInsertions }: Props) {
+  const byCode = useMemo(() => Object.fromEntries(tags.map((t) => [t.code, t])), [tags])
+
   return (
     <table className="grid">
       <thead>
@@ -64,10 +65,10 @@ export function PassageGrid({ tokens, judgements, insertions, onJudgement, onIns
                   <select
                     aria-label={`Error tag for word ${t.word_index}`}
                     value={j.error_tag ?? ''}
-                    onChange={(e) => onJudgement(t.word_index, withTag(j, e.target.value || null))}
+                    onChange={(e) => onJudgement(t.word_index, withTag(j, e.target.value || null, byCode))}
                   >
                     <option value="">— none —</option>
-                    {ERROR_TAGS.map((tag) => (
+                    {tags.map((tag) => (
                       <option key={tag.code} value={tag.code} disabled={tag.code === 'INS'}>
                         {tag.code} — {tag.label}
                         {tag.code === 'INS' ? ' (use insertion slots)' : ''}
@@ -79,13 +80,13 @@ export function PassageGrid({ tokens, judgements, insertions, onJudgement, onIns
                 <td>
                   <button
                     className={`chip ok small ${j.is_error === false ? 'on' : ''}`}
-                    onClick={() => onJudgement(t.word_index, withChip(j, false))}
+                    onClick={() => onJudgement(t.word_index, withChip(j, false, byCode))}
                   >
                     Correct
                   </button>
                   <button
                     className={`chip err small ${j.is_error === true ? 'on' : ''}`}
-                    onClick={() => onJudgement(t.word_index, withChip(j, true))}
+                    onClick={() => onJudgement(t.word_index, withChip(j, true, byCode))}
                   >
                     Error
                   </button>

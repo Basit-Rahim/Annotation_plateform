@@ -17,13 +17,21 @@ export function AnnotatorQueue() {
   const location = useLocation()
   const flash = (location.state as { flash?: string } | null)?.flash
   const [current, setCurrent] = useState<Task | null>(null)
+  const [assigned, setAssigned] = useState<Task[]>([])
   const [loading, setLoading] = useState(true)
   const [busy, setBusy] = useState(false)
   const [message, setMessage] = useState<string | null>(null)
 
   const refresh = useCallback(async () => {
     try {
-      setCurrent(await api.currentTask())
+      const cur = await api.currentTask()
+      setCurrent(cur)
+      try {
+        setAssigned(await api.myAssignedTasks())
+      } catch {
+        // Older backends may not expose /api/tasks/assigned yet.
+        setAssigned([])
+      }
     } catch (err) {
       setMessage(errorMessage(err))
     } finally {
@@ -77,7 +85,7 @@ export function AnnotatorQueue() {
         </div>
       ) : (
         <div className="panel">
-          <p>You have no task checked out. Take the next recording from the pool:</p>
+          <p>You have no task checked out. Take the next recording from your assignments or the open pool:</p>
           <div className="row">
             <button className="primary big" disabled={busy || !user?.can_layer_1} onClick={() => takeNext('layer_1')}>
               Take next Layer 1
@@ -87,10 +95,38 @@ export function AnnotatorQueue() {
             </button>
           </div>
           <p className="muted small-text">
-            Layer 1: verbatim transcript. Layer 2: word-by-word scoring. Greyed-out buttons are layers you are not
-            eligible for. Each task is reserved for you for 120 minutes.
+            Assigned tasks are offered first. Unassigned pool tasks are available only if nothing is reserved for someone
+            else. Each task is reserved for you for 120 minutes once checked out.
           </p>
         </div>
+      )}
+
+      <h2>Assigned to me</h2>
+      {assigned.length === 0 ? (
+        <p className="muted">No available tasks are currently assigned to you.</p>
+      ) : (
+        <table className="data">
+          <thead>
+            <tr>
+              <th>Layer</th>
+              <th>Passage</th>
+              <th>Recording</th>
+              <th>Duration</th>
+            </tr>
+          </thead>
+          <tbody>
+            {assigned.map((t) => (
+              <tr key={t.id}>
+                <td>{LAYER_LABEL[t.layer]}</td>
+                <td>{t.passage_code}</td>
+                <td>
+                  <code title={t.recording_id}>{t.recording_id.slice(0, 8)}</code>
+                </td>
+                <td>{t.duration_seconds != null ? `${t.duration_seconds.toFixed(1)}s` : '—'}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
       )}
     </>
   )

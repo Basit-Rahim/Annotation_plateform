@@ -1,6 +1,6 @@
 import { useLayoutEffect, useRef, useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
-import { api, API_BASE, errorMessage } from '../api/client'
+import { api, errorMessage, resolveAudioUrl } from '../api/client'
 import { marksComplete, marksPayload, type MarkKey, type Marks } from '../api/types'
 import { Alert } from '../components/Alert'
 import { TaskTopBar } from '../components/TaskTopBar'
@@ -121,7 +121,7 @@ export function Layer1() {
         <Alert kind="error">{lost && <>{lost} <Link to="/queue">Back to my queue</Link></>}</Alert>
         <Alert kind="error">{error}</Alert>
         <div className="panel">
-          <Waveform url={API_BASE + task.audio_url} marks={marks} onMarkChange={setMark} />
+          <Waveform url={resolveAudioUrl(task.audio_url)} marks={marks} onMarkChange={setMark} />
         </div>
       </div>
       <div className="panel">
