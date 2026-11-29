@@ -3,6 +3,7 @@ import { api, errorMessage } from '../api/client'
 import {
   DEFAULT_FIELD_MAP,
   loadKoboCredentials,
+  saveKoboCredentials as saveKoboCredentialsLocal,
   type KoboCredentials,
   type KoboFieldMap,
   type KoboServer,
@@ -54,9 +55,10 @@ export function KoboImport() {
     setError(null)
     setSuccess(null)
     try {
+      saveKoboCredentialsLocal(creds)
       const cfg = await api.koboSaveCredentials(creds)
       setConfig(cfg)
-      setSuccess('Kobo credentials saved locally in this browser.')
+      setSuccess('Kobo credentials saved on the server for this deployment.')
     } catch (err) {
       setError(errorMessage(err))
     } finally {
@@ -106,7 +108,7 @@ export function KoboImport() {
       setConfig(await api.koboConfig())
       setSuccess(
         (config?.mode ?? 'live') === 'live'
-          ? `Synced ${list.length} submission(s) from kobotoolbox.org into local DB.`
+          ? `Synced ${list.length} submission(s) from kobotoolbox.org.`
           : `Synced ${list.length} submission(s) from mock Kobo.`,
       )
     } catch (err) {
@@ -129,7 +131,7 @@ export function KoboImport() {
       setSelected([])
       await load()
       setSuccess(
-        `Saved locally: imported ${result.imported} · skipped ${result.skipped} · passages ${result.passages_created} · recordings ${result.recordings_created} · tasks ${result.tasks_created}.`,
+        `Imported ${result.imported} · skipped ${result.skipped} · passages ${result.passages_created} · recordings ${result.recordings_created} · tasks ${result.tasks_created}.`,
       )
     } catch (err) {
       setError(errorMessage(err))
@@ -161,8 +163,8 @@ export function KoboImport() {
     <>
       <h1>Kobo import</h1>
       <p className="muted">
-        Pull submissions from <b>kobotoolbox.org</b> and import passages, audio, and annotation tasks. Live credentials
-        stay in this browser; the server must expose the Kobo admin APIs for import to persist in production.
+        Pull submissions from <b>kobotoolbox.org</b>, then import selected rows into this server (passages, audio, and
+        Layer 1/2 tasks). Credentials are saved for sync on this deployment.
       </p>
       <Alert kind="error">{error}</Alert>
       <Alert kind="success">{success}</Alert>
