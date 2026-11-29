@@ -15,12 +15,10 @@ import type {
   AssignableRecording,
   AssignTasksIn,
   AssignTasksResult,
-  RecordingUploadMeta,
   SubmissionDetail,
   SubmissionRow,
   Task,
   Token,
-  UploadPassageResult,
   UserRow,
 } from './types'
 import { DEFAULT_ERROR_TAGS } from './types'
@@ -782,55 +780,6 @@ export const demoApi = {
           noise_level: String(body.noise_level ?? 'quiet'),
         })
         state.incomingFiles = state.incomingFiles.filter((x) => x.filename !== filename)
-      }),
-    )
-  },
-
-  uploadPassageWithRecordings(body: {
-    passage: { code: string; title: string; urdu_text: string }
-    recordings: RecordingUploadMeta[]
-  }): Promise<UploadPassageResult> {
-    return Promise.resolve().then(() =>
-      withState((state) => {
-        const user = ensureSession(state)
-        assertAdmin(user)
-        const code = body.passage.code.trim().toUpperCase()
-        const title = body.passage.title.trim()
-        const urdu_text = body.passage.urdu_text.trim()
-        if (!code || !title || !urdu_text) throw new ApiError(422, 'Passage code, title and text are required')
-        if (state.passages.some((p) => p.code === code)) throw new ApiError(409, 'Passage code already exists')
-        if (!body.recordings.length) throw new ApiError(422, 'Add at least one recording')
-
-        const passage: Passage = {
-          id: `p_${uid()}`,
-          code,
-          title,
-          urdu_text,
-          created_at: nowIso(),
-          tokens: makeTokens(urdu_text),
-          recording_count: body.recordings.length,
-        }
-        state.passages.push(passage)
-
-        for (const rec of body.recordings) {
-          if (!rec.filename.trim()) throw new ApiError(422, 'Each recording needs a filename')
-          if (!rec.gender) throw new ApiError(422, `Select gender for ${rec.filename}`)
-          addRecordingWithTasks(state, passage, {
-            filename: rec.filename,
-            duration_seconds: rec.duration_seconds,
-            audio_url: rec.audio_url,
-            passage_attempt: rec.passage_attempt,
-            grade: rec.grade,
-            gender: rec.gender,
-            noise_level: rec.noise_level,
-          })
-        }
-
-        return {
-          passage: clone(passage),
-          recordings_created: body.recordings.length,
-          tasks_created: body.recordings.length * 2,
-        }
       }),
     )
   },

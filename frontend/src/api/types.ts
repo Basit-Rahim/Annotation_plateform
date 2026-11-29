@@ -133,28 +133,6 @@ export interface SubmissionDetail extends SubmissionRow {
   payload: unknown
 }
 
-export interface RecordingUploadMeta {
-  filename: string
-  size_bytes: number
-  duration_seconds: number | null
-  /** Object/data URL used by the waveform player in demo mode. */
-  audio_url: string
-  passage_attempt: number
-  grade: number
-  gender: string
-  first_language: string
-  school_type: string
-  noise_level: 'quiet' | 'moderate' | 'noisy'
-  interruption: boolean
-  assessor_notes: string | null
-}
-
-export interface UploadPassageResult {
-  passage: Passage
-  recordings_created: number
-  tasks_created: number
-}
-
 export type KoboMode = 'live' | 'mock'
 
 export interface KoboConfig {

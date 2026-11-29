@@ -14,7 +14,6 @@ import { Layer2Options } from './pages/Layer2Options'
 import { Login } from './pages/Login'
 import { Passages } from './pages/Passages'
 import { Submissions } from './pages/Submissions'
-import { UploadPassage } from './pages/UploadPassage'
 import { Users } from './pages/Users'
 
 function Home() {
@@ -36,7 +35,6 @@ export function App() {
       >
         <Route path="/admin" element={<AdminDashboard />} />
         <Route path="/admin/passages" element={<Passages />} />
-        <Route path="/admin/upload" element={<UploadPassage />} />
         <Route path="/admin/kobo" element={<KoboImport />} />
         <Route path="/admin/ingest" element={<Ingest />} />
         <Route path="/admin/users" element={<Users />} />

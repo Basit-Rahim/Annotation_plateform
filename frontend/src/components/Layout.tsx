@@ -4,7 +4,6 @@ import { useAuth } from './AuthProvider'
 const ADMIN_LINKS = [
   { to: '/admin', label: 'Dashboard', end: true },
   { to: '/admin/passages', label: 'Passages' },
-  { to: '/admin/upload', label: 'Upload passage' },
   { to: '/admin/kobo', label: 'Kobo import' },
   { to: '/admin/ingest', label: 'Ingest audio' },
   { to: '/admin/users', label: 'Users' },

@@ -15,11 +15,9 @@ import type {
   RecordingRow,
   ScanFile,
   Stats,
-  RecordingUploadMeta,
   SubmissionDetail,
   SubmissionRow,
   Task,
-  UploadPassageResult,
   UserRow,
 } from './types'
 import { demoApi, downloadDemoExport } from './mockBackend'
@@ -128,14 +126,6 @@ export const api = {
   submissions: () => (USE_DEMO_BACKEND ? demoApi.submissions() : get<SubmissionRow[]>('/api/admin/submissions')),
   getSubmission: (id: string) =>
     USE_DEMO_BACKEND ? demoApi.getSubmission(id) : get<SubmissionDetail>(`/api/admin/submissions/${id}`),
-
-  uploadPassageWithRecordings: (body: {
-    passage: { code: string; title: string; urdu_text: string }
-    recordings: RecordingUploadMeta[]
-  }) =>
-    USE_DEMO_BACKEND
-      ? demoApi.uploadPassageWithRecordings(body)
-      : post<UploadPassageResult>('/api/admin/upload-passage', body),
 
   koboConfig: () => (USE_DEMO_BACKEND ? demoApi.koboConfig() : get<KoboConfig>('/api/admin/kobo/config')),
   koboSync: () => (USE_DEMO_BACKEND ? demoApi.koboSync() : post<KoboSubmissionRow[]>('/api/admin/kobo/sync')),
