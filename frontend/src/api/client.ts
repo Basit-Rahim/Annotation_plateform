@@ -11,12 +11,16 @@ import type {
   KoboSubmissionRow,
   Layer,
   Me,
+  MyWorkOut,
   Passage,
+  PassagePdfPreview,
+  PassageUploadResult,
   RecordingRow,
   ScanFile,
   Stats,
   SubmissionDetail,
   SubmissionRow,
+  SubmissionStats,
   Task,
   UserRow,
 } from './types'
@@ -70,6 +74,15 @@ const patch = <T>(path: string, body: unknown) => request<T>('PATCH', path, body
 const put = <T>(path: string, body: unknown) => request<T>('PUT', path, body)
 const del = (path: string) => request<void>('DELETE', path)
 
+
+async function postForm<T>(path: string, form: FormData): Promise<T> {
+  const res = await fetch(API_BASE + path, { method: 'POST', credentials: 'include', body: form })
+  if (res.status === 204) return undefined as T
+  const data = await res.json().catch(() => null)
+  if (!res.ok) throw new ApiError(res.status, detailMessage(data, res.statusText))
+  return data as T
+}
+
 export const api = {
   login: (email: string, password: string) =>
     USE_DEMO_BACKEND ? demoApi.login(email, password) : post<Me>('/api/auth/login', { email, password }),
@@ -92,9 +105,23 @@ export const api = {
     USE_DEMO_BACKEND ? demoApi.resetPassword(id, password) : post<void>(`/api/admin/users/${id}/reset-password`, { password }),
 
   passages: () => (USE_DEMO_BACKEND ? demoApi.passages() : get<Passage[]>('/api/admin/passages')),
-  createPassage: (body: { code: string; title: string; urdu_text: string }) =>
+  createPassage: (body: { code: string; title: string; urdu_text: string; title_urdu?: string | null; title_en?: string | null; level?: string | null; grade?: number | null }) =>
     USE_DEMO_BACKEND ? demoApi.createPassage(body) : post<Passage>('/api/admin/passages', body),
   deletePassage: (id: string) => (USE_DEMO_BACKEND ? demoApi.deletePassage(id) : del(`/api/admin/passages/${id}`)),
+  retokenizePassage: (id: string, urdu_text: string) =>
+    USE_DEMO_BACKEND
+      ? Promise.reject(new ApiError(501, 'Not in demo'))
+      : post<Passage>(`/api/admin/passages/${id}/retokenize`, { urdu_text }),
+  previewPassagesPdf: (file: File) => {
+    if (USE_DEMO_BACKEND) return demoApi.previewPassagesPdf(file)
+    const form = new FormData()
+    form.append('file', file)
+    return postForm<PassagePdfPreview>('/api/admin/passages/upload-pdf', form)
+  },
+  confirmPassagesPdf: (body: { filename: string; passages: { code: string; title: string; urdu_text: string; title_urdu?: string | null; title_en?: string | null; level?: string | null; grade?: number | null }[] }) =>
+    USE_DEMO_BACKEND
+      ? demoApi.confirmPassagesPdf(body)
+      : post<PassageUploadResult>('/api/admin/passages/confirm-pdf', body),
 
   scan: () => (USE_DEMO_BACKEND ? demoApi.scan() : get<ScanFile[]>('/api/admin/ingest/scan')),
   ingest: (filename: string, body: Record<string, unknown>) =>
@@ -103,12 +130,17 @@ export const api = {
   takeNext: (layer: Layer) => (USE_DEMO_BACKEND ? demoApi.takeNext(layer) : get<Task>(`/api/pool/next?layer=${layer}`)),
   currentTask: () => (USE_DEMO_BACKEND ? demoApi.currentTask() : get<Task | null>('/api/tasks/current')),
   myAssignedTasks: () => (USE_DEMO_BACKEND ? demoApi.myAssignedTasks() : get<Task[]>('/api/tasks/assigned')),
+  myWork: () => (USE_DEMO_BACKEND ? demoApi.myWork() : get<MyWorkOut>('/api/tasks/mine')),
   release: (taskId: string) => (USE_DEMO_BACKEND ? demoApi.release(taskId) : post<void>(`/api/tasks/${taskId}/release`)),
   submit: (taskId: string, layer: Layer, body: unknown) =>
     USE_DEMO_BACKEND ? demoApi.submit(taskId, layer, body) : post(`/api/tasks/${taskId}/submit/${layer}`, body),
   getDraft: (taskId: string) => (USE_DEMO_BACKEND ? demoApi.getDraft(taskId) : get<DraftOut | null>(`/api/tasks/${taskId}/draft`)),
   saveDraft: (taskId: string, payload: unknown) =>
     USE_DEMO_BACKEND ? demoApi.saveDraft(taskId, payload) : put<DraftSaved>(`/api/tasks/${taskId}/draft`, { payload }),
+  heartbeat: (taskId: string) =>
+    USE_DEMO_BACKEND
+      ? Promise.resolve({ lease_expires_at: new Date(Date.now() + 120 * 60_000).toISOString() })
+      : post<{ lease_expires_at: string | null }>(`/api/tasks/${taskId}/heartbeat`),
 
   assignableRecordings: () =>
     USE_DEMO_BACKEND ? demoApi.assignableRecordings() : get<AssignableRecording[]>('/api/admin/assignable-recordings'),
@@ -124,6 +156,8 @@ export const api = {
     USE_DEMO_BACKEND ? demoApi.deleteErrorTag(code) : del(`/api/admin/error-tags/${encodeURIComponent(code)}`),
 
   submissions: () => (USE_DEMO_BACKEND ? demoApi.submissions() : get<SubmissionRow[]>('/api/admin/submissions')),
+  submissionStats: () =>
+    USE_DEMO_BACKEND ? demoApi.submissionStats() : get<SubmissionStats>('/api/admin/submissions/stats'),
   getSubmission: (id: string) =>
     USE_DEMO_BACKEND ? demoApi.getSubmission(id) : get<SubmissionDetail>(`/api/admin/submissions/${id}`),
 
@@ -155,6 +189,27 @@ export async function downloadExport(): Promise<void> {
   }
   const disposition = res.headers.get('Content-Disposition') ?? ''
   const filename = /filename="([^"]+)"/.exec(disposition)?.[1] ?? 'annotations.json'
+  const url = URL.createObjectURL(await res.blob())
+  const a = document.createElement('a')
+  a.href = url
+  a.download = filename
+  document.body.appendChild(a)
+  a.click()
+  a.remove()
+  URL.revokeObjectURL(url)
+}
+
+export async function downloadExportCsv(): Promise<void> {
+  if (USE_DEMO_BACKEND) {
+    throw new ApiError(501, 'CSV export is not available in demo mode')
+  }
+  const res = await fetch(`${API_BASE}/api/admin/export/csv`, { credentials: 'include' })
+  if (!res.ok) {
+    const data = await res.json().catch(() => null)
+    throw new ApiError(res.status, detailMessage(data, res.statusText))
+  }
+  const disposition = res.headers.get('Content-Disposition') ?? ''
+  const filename = /filename="([^"]+)"/.exec(disposition)?.[1] ?? 'annotations.csv'
   const url = URL.createObjectURL(await res.blob())
   const a = document.createElement('a')
   a.href = url

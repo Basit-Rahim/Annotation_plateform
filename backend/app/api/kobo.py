@@ -17,6 +17,8 @@ router = APIRouter(prefix="/api/admin/kobo", tags=["admin: kobo"])
 class KoboFieldMapIn(BaseModel):
     passage_code: str = ""
     passage_title: str = ""
+    passage_level: str = ""
+    passage_grade: str = ""
     urdu_text: str = ""
     grade: str = ""
     gender: str = ""
@@ -42,6 +44,15 @@ class KoboModeIn(BaseModel):
 
 class KoboImportIn(BaseModel):
     ids: list[str]
+
+
+class KoboImportResult(BaseModel):
+    imported: int
+    skipped: int
+    passages_created: int
+    recordings_created: int
+    tasks_created: int
+    skip_reasons: list[str] = []
 
 
 @router.get("/config")
@@ -74,13 +85,13 @@ def list_submissions(_: User = Depends(require_admin)) -> list[dict[str, Any]]:
     return kobo_service.list_submissions()
 
 
-@router.post("/import")
+@router.post("/import", response_model=KoboImportResult)
 def import_selected(
     body: KoboImportIn,
     request: Request,
     db: Session = Depends(get_db),
     admin: User = Depends(require_admin),
-) -> dict[str, int]:
+) -> dict[str, Any]:
     return kobo_service.import_submissions(db, admin, body.ids, client_ip(request))
 
 

@@ -87,7 +87,7 @@ def _database():
 
 TABLES = (
     "annotation_layer_2_insertion, annotation_layer_2_word, annotation_layer_2, annotation_layer_1, "
-    "task_drafts, tasks, recordings, passage_tokens, passages, audit_log, users"
+    "task_drafts, tasks, recordings, passage_tokens, passages, error_tags, audit_log, users"
 )
 
 
@@ -97,6 +97,9 @@ def _clean(_database):
 
     with engine.begin() as conn:
         conn.execute(text(f"TRUNCATE {TABLES} CASCADE"))
+    from app.seed import seed_error_tags
+
+    seed_error_tags()
     for sub in ("incoming", "audio"):
         d = _TMP / sub
         shutil.rmtree(d, ignore_errors=True)
@@ -169,7 +172,7 @@ def make_recording(db, make_passage, make_user, storage_dir):
     """Create a recording with one task per layer, bypassing the drop folder."""
     from app.models import Recording, Task
 
-    def _make(passage=None, admin=None):
+    def _make(passage=None, admin=None, assigned_to=None):
         passage = passage or make_passage()
         admin = admin or make_user(role="admin")
         rec_id = uuid.uuid4()
@@ -182,7 +185,11 @@ def make_recording(db, make_passage, make_user, storage_dir):
         )
         db.add(rec)
         db.flush()
-        db.add_all([Task(recording_id=rec_id, layer="layer_1"), Task(recording_id=rec_id, layer="layer_2")])
+        assignee_id = assigned_to.id if assigned_to is not None else None
+        db.add_all([
+            Task(recording_id=rec_id, layer="layer_1", assigned_to=assignee_id),
+            Task(recording_id=rec_id, layer="layer_2", assigned_to=assignee_id),
+        ])
         db.commit()
         return rec
 

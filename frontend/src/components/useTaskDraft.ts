@@ -178,7 +178,7 @@ export function saveStateText(state: SaveState): string {
     case 'saving':
       return 'Saving…'
     case 'saved':
-      return `All changes saved · ${state.at.toLocaleTimeString()}`
+      return `All changes saved · ${state.at.toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit', second: '2-digit' })}`
     case 'offline':
       return 'Server unreachable · work kept in this browser, retrying'
     case 'rejected':

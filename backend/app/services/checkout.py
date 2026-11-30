@@ -11,7 +11,7 @@ import uuid
 from datetime import datetime, timedelta
 
 from fastapi import HTTPException, status
-from sqlalchemy import and_, delete, exists, select, update
+from sqlalchemy import and_, delete, exists, or_, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, aliased
 
@@ -33,18 +33,45 @@ def is_eligible(user: User, layer: str) -> bool:
 
 
 def expire_leases(db: Session, now: datetime | None = None) -> int:
-    """Return every checked-out task whose lease has lapsed to the pool. Commits."""
+    """Return lapsed checkouts to the pool. Never expires a task that still has a draft.
+
+    Spec: do not hand the task to someone else while unsaved work exists.
+    """
     now = now or utcnow()
+    has_draft = exists().where(TaskDraft.task_id == Task.id)
     rows = db.execute(
         update(Task)
-        .where(Task.status == STATUS_CHECKED_OUT, Task.lease_expires_at < now)
+        .where(
+            Task.status == STATUS_CHECKED_OUT,
+            Task.lease_expires_at < now,
+            ~has_draft,
+        )
         .values(status=STATUS_AVAILABLE, checked_out_by=None, checked_out_at=None, lease_expires_at=None)
         .returning(Task.id)
     ).all()
     for (task_id,) in rows:
         audit.record(db, "task.lease_expired", target_type="task", target_id=task_id)
+    # Soft-extend: holder still has a draft → keep working, push lease forward.
+    db.execute(
+        update(Task)
+        .where(
+            Task.status == STATUS_CHECKED_OUT,
+            Task.lease_expires_at < now,
+            has_draft,
+        )
+        .values(lease_expires_at=now + timedelta(minutes=get_settings().lease_duration_minutes))
+    )
     db.commit()
     return len(rows)
+
+
+def renew_lease(db: Session, user: User, task_id: uuid.UUID) -> Task:
+    """Heartbeat: extend lease while the annotator is active (listening / idle)."""
+    task = lock_own_checkout(db, user, task_id)
+    task.lease_expires_at = utcnow() + timedelta(minutes=get_settings().lease_duration_minutes)
+    db.commit()
+    db.refresh(task)
+    return task
 
 
 def current_task(db: Session, user: User) -> Task | None:
@@ -66,12 +93,14 @@ def take_next(db: Session, user: User, layer: str, ip: str | None = None) -> Tas
     own_draft = (
         select(TaskDraft.task_id).where(TaskDraft.task_id == Task.id, TaskDraft.user_id == user.id).exists()
     )
+    # Tasks enter the pool only via Admin → Assignments (assigned_to must match).
     candidate = db.scalar(
         select(Task)
         .join(Recording, Recording.id == Task.recording_id)
         .where(
             Task.layer == layer,
             Task.status == STATUS_AVAILABLE,
+            Task.assigned_to == user.id,
             Recording.withdrawn_at.is_(None),
             ~exists().where(
                 and_(

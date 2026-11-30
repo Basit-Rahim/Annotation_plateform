@@ -6,6 +6,7 @@ from app.models.annotation import (
 )
 from app.models.audit import AuditLog
 from app.models.draft import TaskDraft
+from app.models.error_tag import ErrorTag
 from app.models.passage import Passage, PassageToken
 from app.models.recording import Recording
 from app.models.task import Task
@@ -17,6 +18,7 @@ __all__ = [
     "AnnotationLayer2Insertion",
     "AnnotationLayer2Word",
     "AuditLog",
+    "ErrorTag",
     "Passage",
     "PassageToken",
     "Recording",

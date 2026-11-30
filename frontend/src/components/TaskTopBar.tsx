@@ -35,7 +35,11 @@ export function TaskTopBar({ task, title, canSubmit, busy, hint, saveState, onRe
         <span>
           Passage <b>{task.passage_code}</b>
         </span>
-        {minutesLeft !== null && <span className="muted">Lease: {minutesLeft} min left</span>}
+        {minutesLeft !== null && (
+          <span className={minutesLeft <= 5 ? 'lease-warn' : 'muted'}>
+            {minutesLeft <= 5 ? `⚠ Lease: ${minutesLeft} min left — keep working to extend` : `Lease: ${minutesLeft} min left`}
+          </span>
+        )}
       </div>
       <div className="spacer" />
       <span className={`save-state ${saveState.kind}`}>{saveStateText(saveState)}</span>

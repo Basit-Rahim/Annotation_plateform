@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { forwardRef, useEffect, useImperativeHandle, useRef, useState } from 'react'
 import WaveSurfer from 'wavesurfer.js'
 import RegionsPlugin, { type Region } from 'wavesurfer.js/dist/plugins/regions.esm.js'
 import type { MarkKey, Marks } from '../api/types'
@@ -29,23 +29,32 @@ function markerContent(key: MarkKey): HTMLElement {
   return el
 }
 
+export type WaveformHandle = {
+  playPause: () => void
+  seek: (seconds: number) => void
+  getTime: () => number
+  isPlaying: () => boolean
+}
+
 interface Props {
   url: string
   marks: Marks
   onMarkChange: (key: MarkKey, seconds: number) => void
+  onTimeUpdate?: (seconds: number, playing: boolean) => void
 }
 
-/**
- * Audio player with waveform and three draggable timing marks. Marks are
- * controlled by the parent; dragging a marker reports the new position.
- */
-export function Waveform({ url, marks, onMarkChange }: Props) {
+export const Waveform = forwardRef<WaveformHandle, Props>(function Waveform(
+  { url, marks, onMarkChange, onTimeUpdate },
+  ref,
+) {
   const containerRef = useRef<HTMLDivElement>(null)
   const wsRef = useRef<WaveSurfer | null>(null)
   const regionsRef = useRef<RegionsPlugin | null>(null)
   const markerRefs = useRef<Partial<Record<MarkKey, Region>>>({})
   const onMarkChangeRef = useRef(onMarkChange)
   onMarkChangeRef.current = onMarkChange
+  const onTimeUpdateRef = useRef(onTimeUpdate)
+  onTimeUpdateRef.current = onTimeUpdate
 
   const [ready, setReady] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -53,6 +62,16 @@ export function Waveform({ url, marks, onMarkChange }: Props) {
   const [time, setTime] = useState(0)
   const [duration, setDuration] = useState(0)
   const [speed, setSpeed] = useState(1)
+
+  useImperativeHandle(ref, () => ({
+    playPause: () => void wsRef.current?.playPause(),
+    seek: (seconds: number) => {
+      wsRef.current?.setTime(seconds)
+      void wsRef.current?.play()
+    },
+    getTime: () => wsRef.current?.getCurrentTime() ?? 0,
+    isPlaying: () => Boolean(wsRef.current?.isPlaying()),
+  }))
 
   useEffect(() => {
     if (!containerRef.current) return
@@ -80,10 +99,22 @@ export function Waveform({ url, marks, onMarkChange }: Props) {
         setReady(true)
       }),
       ws.on('error', (e) => setError(String(e))),
-      ws.on('timeupdate', (t) => setTime(t)),
-      ws.on('play', () => setPlaying(true)),
-      ws.on('pause', () => setPlaying(false)),
-      ws.on('finish', () => setPlaying(false)),
+      ws.on('timeupdate', (t) => {
+        setTime(t)
+        onTimeUpdateRef.current?.(t, ws.isPlaying())
+      }),
+      ws.on('play', () => {
+        setPlaying(true)
+        onTimeUpdateRef.current?.(ws.getCurrentTime(), true)
+      }),
+      ws.on('pause', () => {
+        setPlaying(false)
+        onTimeUpdateRef.current?.(ws.getCurrentTime(), false)
+      }),
+      ws.on('finish', () => {
+        setPlaying(false)
+        onTimeUpdateRef.current?.(ws.getCurrentTime(), false)
+      }),
       regions.on('region-updated', (region) => {
         const key = region.id as MarkKey
         if (key in MARK_STYLE) onMarkChangeRef.current(key, round3(region.start))
@@ -98,7 +129,6 @@ export function Waveform({ url, marks, onMarkChange }: Props) {
     }
   }, [url])
 
-  // Sync controlled marks onto the waveform markers.
   useEffect(() => {
     const regions = regionsRef.current
     if (!ready || !regions) return
@@ -184,4 +214,4 @@ export function Waveform({ url, marks, onMarkChange }: Props) {
       </div>
     </div>
   )
-}
+})

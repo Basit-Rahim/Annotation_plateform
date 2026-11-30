@@ -5,6 +5,8 @@ export type KoboServer = 'kf' | 'eu'
 export interface KoboFieldMap {
   passage_code: string
   passage_title: string
+  passage_level: string
+  passage_grade: string
   urdu_text: string
   grade: string
   gender: string
@@ -30,6 +32,7 @@ export interface NormalizedKoboRow {
   submitted_at: string
   passage_code: string
   passage_title: string
+  passage_level: string | null
   urdu_text: string
   audio_filename: string
   audio_remote_url: string | null
@@ -46,17 +49,19 @@ export interface NormalizedKoboRow {
 
 export const DEFAULT_FIELD_MAP: KoboFieldMap = {
   passage_code: 'passage_code,P_code,passage,passage_id',
-  passage_title: 'passage_title,title,passage_name',
-  urdu_text: 'urdu_text,passage_text,text,printed_text',
-  grade: 'grade,Grade,class',
-  gender: 'gender,Gender,sex',
+  passage_title: 'passage_title,Passage title',
+  passage_level: 'form_type,passage_level,Passage level,level,difficulty',
+  passage_grade: 'grade,Grade,Grade/Difficulty,grades',
+  urdu_text: 'urdu_text,passage_text,printed_text',
+  grade: 'class,Class',
+  gender: 'Gender,gender,sex',
   first_language: 'first_language,language,L1',
-  school_type: 'school_type,school',
+  school_type: 'Organisation,organisation,school_type,school',
   noise_level: 'noise_level,noise',
   interruption: 'interruption,interrupted',
-  assessor_notes: 'assessor_notes,notes,comments',
+  assessor_notes: 'Enumerator_notes,assessor_notes,notes,comments',
   passage_attempt: 'passage_attempt,attempt',
-  audio: 'audio,recording,audio_recording,child_audio',
+  audio: 'recording,audio,audio_recording,child_audio',
 }
 
 const CREDS_KEY = 'annot:kobo:credentials:v1'
@@ -118,11 +123,21 @@ function candidates(spec: string): string[] {
 function pickField(row: Record<string, unknown>, spec: string): string {
   const keys = Object.keys(row)
   for (const name of candidates(spec)) {
-    if (row[name] != null && String(row[name]).trim() !== '') return String(row[name]).trim()
-    const match = keys.find((k) => k === name || k.endsWith(`/${name}`))
+    const needle = name.toLowerCase()
+    const match = keys.find((k) => {
+      const key = k.toLowerCase()
+      return key === needle || key.endsWith(`/${needle}`)
+    })
     if (match && row[match] != null && String(row[match]).trim() !== '') return String(row[match]).trim()
   }
   return ''
+}
+
+function parseGrade(raw: string): number {
+  const m = raw.match(/(\d{1,2})/)
+  if (!m) return 2
+  const n = Number(m[1])
+  return Math.max(1, Math.min(12, n))
 }
 
 function toNoise(value: string): 'quiet' | 'moderate' | 'noisy' {
@@ -214,6 +229,7 @@ function normalizeRow(row: Record<string, unknown>, creds: KoboCredentials): Nor
   const passageCode = pickField(row, map.passage_code) || 'KOBOTOOL'
   const urdu = pickField(row, map.urdu_text)
   const title = pickField(row, map.passage_title) || passageCode
+  const level = pickField(row, map.passage_level) || null
   const gradeRaw = pickField(row, map.grade)
   const attemptRaw = pickField(row, map.passage_attempt)
   const noiseRaw = pickField(row, map.noise_level)
@@ -225,11 +241,12 @@ function normalizeRow(row: Record<string, unknown>, creds: KoboCredentials): Nor
     submitted_at: String(row._submission_time || row.end || row.start || new Date().toISOString()),
     passage_code: passageCode.toUpperCase(),
     passage_title: title,
+    passage_level: level,
     urdu_text: urdu || title,
     audio_filename: audio.filename,
     audio_remote_url: audio.remoteUrl,
     duration_seconds: null,
-    grade: Number(gradeRaw) || 2,
+    grade: parseGrade(gradeRaw),
     gender: (pickField(row, map.gender) || 'unknown').toLowerCase(),
     first_language: pickField(row, map.first_language) || 'Urdu',
     school_type: pickField(row, map.school_type) || 'public',

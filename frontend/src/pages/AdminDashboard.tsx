@@ -7,6 +7,12 @@ function StatusBadge({ status }: { status?: string }) {
   return status ? <span className={`badge ${status}`}>{status.replace('_', ' ')}</span> : <span className="muted">—</span>
 }
 
+function formatDuration(value: string | number | null | undefined): string {
+  if (value === null || value === undefined || value === '') return '—'
+  const n = typeof value === 'number' ? value : Number(value)
+  return Number.isFinite(n) ? `${n.toFixed(1)}s` : '—'
+}
+
 export function AdminDashboard() {
   const [stats, setStats] = useState<Stats | null>(null)
   const [recordings, setRecordings] = useState<RecordingRow[]>([])
@@ -103,7 +109,7 @@ export function AdminDashboard() {
                   {r.passage_code} <span className="muted small-text">(attempt {r.passage_attempt})</span>
                 </td>
                 <td>{r.grade}</td>
-                <td>{r.duration_seconds ? `${Number(r.duration_seconds).toFixed(1)}s` : '—'}</td>
+                <td>{formatDuration(r.duration_seconds)}</td>
                 <td>{new Date(r.ingested_at).toLocaleString()}</td>
                 <td><StatusBadge status={r.task_statuses.layer_1} /></td>
                 <td><StatusBadge status={r.task_statuses.layer_2} /></td>

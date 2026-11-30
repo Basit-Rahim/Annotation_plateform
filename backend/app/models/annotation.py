@@ -31,6 +31,9 @@ class AnnotationLayer2(Base):
     first_word_mark_seconds: Mapped[Decimal] = mapped_column(SECONDS, nullable=False)
     last_word_mark_seconds: Mapped[Decimal] = mapped_column(SECONDS, nullable=False)
     boundary_60s_mark_seconds: Mapped[Decimal] = mapped_column(SECONDS, nullable=False)
+    # Whole-recording flags (not reading-error tags).
+    recited: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    speech_difficulty: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
     submitted_at: Mapped[datetime] = mapped_column(TIMESTAMPTZ, nullable=False, default=utcnow)
 
     words: Mapped[list["AnnotationLayer2Word"]] = relationship(

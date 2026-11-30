@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { api, downloadExport, errorMessage } from '../api/client'
+import { api, downloadExport, downloadExportCsv, errorMessage } from '../api/client'
 import { Alert } from '../components/Alert'
 
 export function Export() {
@@ -9,21 +9,29 @@ export function Export() {
   const [error, setError] = useState<string | null>(null)
 
   async function loadStats() {
-    const s = await api.stats()
-    setLastExport(s.last_export_at)
-    setSubmitted(s.tasks_submitted)
+    try {
+      const s = await api.stats()
+      setLastExport(s.last_export_at)
+      setSubmitted(s.tasks_submitted)
+      setError(null)
+    } catch (err) {
+      setSubmitted(null)
+      setError(`Could not load stats: ${errorMessage(err)}`)
+      throw err
+    }
   }
 
   useEffect(() => {
-    loadStats().catch((err) => setError(errorMessage(err)))
+    loadStats().catch(() => undefined)
   }, [])
 
-  async function download() {
+  async function download(kind: 'json' | 'csv') {
     setBusy(true)
     setError(null)
     try {
-      await downloadExport()
-      await loadStats()
+      if (kind === 'json') await downloadExport()
+      else await downloadExportCsv()
+      await loadStats().catch(() => undefined)
     } catch (err) {
       setError(errorMessage(err))
     } finally {
@@ -41,13 +49,25 @@ export function Export() {
           normalised (Annex E.4); the file records the normalisation and schema versions. Withdrawn recordings are
           excluded.
         </p>
+        <p className="muted small-text">
+          CSV has one row per submission for both layers, with layer number, annotator email, and passage title.
+        </p>
         <p className="muted">
-          Submitted tasks: {submitted ?? '…'} · Last export:{' '}
+          Submitted tasks:{' '}
+          {submitted == null ? (error ? 'unavailable' : '…') : submitted} · Last export:{' '}
           {lastExport ? new Date(lastExport).toLocaleString() : 'never'}
         </p>
-        <button className="primary big" onClick={download} disabled={busy}>
-          {busy ? 'Preparing…' : 'Download JSON'}
-        </button>
+        <div className="row" style={{ gap: '0.75rem', flexWrap: 'wrap' }}>
+          <button className="primary big" onClick={() => download('json')} disabled={busy}>
+            {busy ? 'Preparing…' : 'Download JSON'}
+          </button>
+          <button className="big" onClick={() => download('csv')} disabled={busy}>
+            Download spreadsheet (CSV)
+          </button>
+          <button className="small" type="button" disabled={busy} onClick={() => loadStats().catch(() => undefined)}>
+            Refresh count
+          </button>
+        </div>
       </div>
     </>
   )

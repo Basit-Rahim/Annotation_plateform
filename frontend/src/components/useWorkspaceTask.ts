@@ -46,5 +46,5 @@ export function useWorkspaceTask(taskId: string | undefined, layer: Layer) {
     }
   }, [taskId, layer])
 
-  return { task, loading, lost }
+  return { task, setTask, loading, lost }
 }

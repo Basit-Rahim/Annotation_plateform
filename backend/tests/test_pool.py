@@ -15,9 +15,9 @@ def _take(db, user, layer):
 
 
 def test_take_next_picks_oldest_available(db, make_user, make_recording):
-    first = make_recording()
-    make_recording()
     user = make_user()
+    first = make_recording(assigned_to=user)
+    make_recording(assigned_to=user)
     task = _take(db, user, "layer_1")
     assert task.recording_id == first.id
     assert task.status == "checked_out"
@@ -26,23 +26,24 @@ def test_take_next_picks_oldest_available(db, make_user, make_recording):
 
 
 def test_take_next_respects_layer(db, make_user, make_recording):
-    make_recording()
-    task = _take(db, make_user(), "layer_2")
+    user = make_user()
+    make_recording(assigned_to=user)
+    task = _take(db, user, "layer_2")
     assert task.layer == "layer_2"
 
 
 def test_take_next_rejects_ineligible_layer(db, make_user, make_recording):
-    make_recording()
     only_l1 = make_user(l1=True, l2=False)
+    make_recording(assigned_to=only_l1)
     with pytest.raises(HTTPException) as exc:
         _take(db, only_l1, "layer_2")
     assert exc.value.status_code == 403
 
 
 def test_second_checkout_is_409(db, make_user, make_recording):
-    make_recording()
-    make_recording()
     user = make_user()
+    make_recording(assigned_to=user)
+    make_recording(assigned_to=user)
     _take(db, user, "layer_1")
     with pytest.raises(HTTPException) as exc:
         _take(db, user, "layer_2")
@@ -55,22 +56,30 @@ def test_empty_pool_is_404(db, make_user):
     assert exc.value.status_code == 404
 
 
+def test_unassigned_tasks_are_not_offered(db, make_user, make_recording):
+    make_recording()  # no assignee
+    with pytest.raises(HTTPException) as exc:
+        _take(db, make_user(), "layer_1")
+    assert exc.value.status_code == 404
+
+
 def test_skips_withdrawn_recordings(db, make_user, make_recording):
-    withdrawn = make_recording()
-    live = make_recording()
+    user = make_user()
+    withdrawn = make_recording(assigned_to=user)
+    live = make_recording(assigned_to=user)
     withdrawn.withdrawn_at = utcnow()
     db.commit()
-    assert _take(db, make_user(), "layer_1").recording_id == live.id
+    assert _take(db, user, "layer_1").recording_id == live.id
 
 
 def test_skips_layer_already_submitted_by_user(db, make_user, make_recording):
-    rec = make_recording()
     user = make_user()
+    rec = make_recording(assigned_to=user)
     # Simulate a second layer_1 task (Phase 2 double annotation) for a recording
     # this user has already transcribed.
     done = db.query(Task).filter_by(recording_id=rec.id, layer="layer_1").one()
     done.status, done.checked_out_by = "submitted", user.id
-    db.add(Task(recording_id=rec.id, layer="layer_1"))
+    db.add(Task(recording_id=rec.id, layer="layer_1", assigned_to=user.id))
     db.commit()
     with pytest.raises(HTTPException) as exc:
         _take(db, user, "layer_1")
@@ -78,8 +87,10 @@ def test_skips_layer_already_submitted_by_user(db, make_user, make_recording):
 
 
 def test_concurrent_take_next_never_double_assigns(make_user, make_recording):
-    make_recording()  # exactly one layer_1 task
     users = [make_user() for _ in range(6)]
+    # One recording per user — each may only check out their own assignment.
+    for u in users:
+        make_recording(assigned_to=u)
     barrier = threading.Barrier(len(users))
     results: list[object] = []
 
@@ -98,14 +109,14 @@ def test_concurrent_take_next_never_double_assigns(make_user, make_recording):
         t.join()
 
     task_ids = [r for r in results if not isinstance(r, int)]
-    assert len(task_ids) == 1
-    assert sorted(r for r in results if isinstance(r, int)) == [404] * 5
+    assert len(task_ids) == 6
+    assert len(set(task_ids)) == 6
 
 
 def test_concurrent_take_next_same_user_gets_one_task(make_user, make_recording):
-    for _ in range(4):
-        make_recording()
     user = make_user()
+    for _ in range(4):
+        make_recording(assigned_to=user)
     barrier = threading.Barrier(4)
 
     def worker():
@@ -127,8 +138,8 @@ def test_concurrent_take_next_same_user_gets_one_task(make_user, make_recording)
 
 
 def test_lease_expiry_returns_task_to_pool(db, make_user, make_recording):
-    make_recording()
     holder, other = make_user(), make_user()
+    make_recording(assigned_to=holder)
     task = _take(db, holder, "layer_1")
     task.lease_expires_at = utcnow() - timedelta(seconds=1)
     db.commit()
@@ -137,12 +148,16 @@ def test_lease_expiry_returns_task_to_pool(db, make_user, make_recording):
     db.refresh(task)
     assert task.status == "available"
     assert task.checked_out_by is None and task.checked_out_at is None
+    # Admin reassigns the returned task to another annotator.
+    task.assigned_to = other.id
+    db.commit()
     assert _take(db, other, "layer_1").id == task.id
 
 
 def test_unexpired_lease_is_kept(db, make_user, make_recording):
-    make_recording()
-    task = _take(db, make_user(), "layer_1")
+    user = make_user()
+    make_recording(assigned_to=user)
+    task = _take(db, user, "layer_1")
     assert checkout.expire_leases(db) == 0
     db.refresh(task)
     assert task.status == "checked_out"

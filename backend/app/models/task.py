@@ -1,5 +1,8 @@
+from __future__ import annotations
+
 import uuid
 from datetime import datetime
+from typing import TYPE_CHECKING
 
 from sqlalchemy import ForeignKey, Index, Text, text
 from sqlalchemy.orm import Mapped, mapped_column, relationship
@@ -7,6 +10,9 @@ from sqlalchemy.orm import Mapped, mapped_column, relationship
 from app.db import Base
 from app.models._common import TIMESTAMPTZ, utcnow, uuid_pk
 from app.models.recording import Recording
+
+if TYPE_CHECKING:
+    from app.models.user import User
 
 LAYER_1 = "layer_1"
 LAYER_2 = "layer_2"
@@ -35,6 +41,7 @@ class Task(Base):
     recording_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("recordings.id"), nullable=False)
     layer: Mapped[str] = mapped_column(Text, nullable=False)
     status: Mapped[str] = mapped_column(Text, nullable=False, default=STATUS_AVAILABLE)
+    assigned_to: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("users.id"))
     checked_out_by: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("users.id"))
     checked_out_at: Mapped[datetime | None] = mapped_column(TIMESTAMPTZ)
     lease_expires_at: Mapped[datetime | None] = mapped_column(TIMESTAMPTZ)
@@ -42,3 +49,4 @@ class Task(Base):
     created_at: Mapped[datetime] = mapped_column(TIMESTAMPTZ, nullable=False, default=utcnow)
 
     recording: Mapped[Recording] = relationship()
+    assignee: Mapped[User | None] = relationship(foreign_keys=[assigned_to])

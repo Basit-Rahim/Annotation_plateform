@@ -17,17 +17,56 @@ export interface UserRow extends Me {
 export interface Token {
   word_index: number
   printed_word: string
+  /** 1-based line on the child's sheet (from passage newlines). */
+  line_index?: number
+  core?: string | null
+  leading_punct?: string | null
+  trailing_punct?: string | null
 }
 
 export interface Passage {
   id: string
   code: string
   title: string
+  title_urdu: string | null
+  title_en: string | null
+  level: string | null
+  grade: number | null
   urdu_text: string
   created_at: string
   tokens: Token[]
   /** Recordings using this passage; deletion is only allowed at 0. */
   recording_count: number
+}
+
+export interface PassagePdfPreviewItem {
+  code: string
+  title: string
+  title_urdu: string | null
+  title_en: string | null
+  level: string | null
+  grade: number | null
+  urdu_text: string
+  word_count: number
+  status: 'new' | 'exists'
+  existing_title: string | null
+}
+
+export interface PassagePdfPreview {
+  filename: string
+  passages: PassagePdfPreviewItem[]
+}
+
+export interface PassageUploadSkip {
+  code: string
+  reason: string
+}
+
+export interface PassageUploadResult {
+  filename: string
+  parsed_count: number
+  created: Passage[]
+  skipped: PassageUploadSkip[]
 }
 
 export interface ScanFile {
@@ -93,6 +132,33 @@ export interface AssignTasksResult {
   skipped: number
 }
 
+
+export interface MyWorkItem {
+  id: string
+  layer: Layer
+  status: string
+  recording_id: string
+  source_ref: string
+  passage_code: string
+  duration_seconds?: number | null
+  submitted_at?: string | null
+  summary?: string | null
+}
+
+export interface MyWorkCounts {
+  remaining: number
+  in_progress: number
+  submitted: number
+  total: number
+}
+
+export interface MyWorkOut {
+  counts: MyWorkCounts
+  remaining: MyWorkItem[]
+  submitted: MyWorkItem[]
+}
+
+
 export interface AssignableRecording {
   id: string
   source_ref: string
@@ -103,6 +169,7 @@ export interface AssignableRecording {
   layer_2_status: string | null
   layer_1_assigned_to: string | null
   layer_2_assigned_to: string | null
+  audio_url: string
 }
 
 export interface DraftOut {
@@ -124,6 +191,33 @@ export interface SubmissionRow {
   submitted_by_email: string
   submitted_at: string
   summary: string
+  grade?: number | null
+  word_error_rate?: number | null
+  sub_count?: number | null
+  omi_count?: number | null
+  ins_count?: number | null
+  other_error_count?: number | null
+  passage_word_count?: number | null
+  wcpm?: number | null
+  percent_correct?: number | null
+  self_correction_count?: number | null
+}
+
+export interface Layer2Metrics {
+  passage_word_count: number
+  error_word_count: number
+  word_error_rate: number
+  sub_count: number
+  omi_count: number
+  ins_count: number
+  other_error_count: number
+  tag_counts: Record<string, number>
+  wcpm?: number
+  percent_correct?: number
+  self_correction_count?: number
+  words_scored?: number
+  correct_count?: number
+  minutes?: number
 }
 
 export interface SubmissionDetail extends SubmissionRow {
@@ -131,6 +225,34 @@ export interface SubmissionDetail extends SubmissionRow {
   audio_url: string
   tokens: Token[] | null
   payload: unknown
+  layer2_metrics?: Layer2Metrics | null
+  layer1_metrics?: Layer2Metrics | null
+  passage_title?: string | null
+  passage_urdu?: string | null
+}
+
+export interface SubmissionWrongWord {
+  word: string
+  count: number
+  top_tag: string | null
+  task_ids: string[]
+}
+
+export interface SubmissionStats {
+  layer_1_count: number
+  layer_2_count: number
+  both_layers_count: number
+  mean_word_error_rate: number | null
+  total_insertions: number
+  tag_counts: { code: string; count: number }[]
+  sub_count: number
+  omi_count: number
+  ins_count: number
+  other_error_count: number
+  top_wrong_words: SubmissionWrongWord[]
+  grades: number[]
+  annotators: string[]
+  passage_codes: string[]
 }
 
 export type KoboMode = 'live' | 'mock'
@@ -152,6 +274,10 @@ export interface KoboSubmissionRow {
   submitted_at: string
   passage_code: string
   passage_title: string
+  passage_level?: string | null
+  passage_grade?: number | null
+  passage_title_code?: string | null
+  passage_matched?: boolean
   urdu_text: string
   audio_filename: string
   /** Proxied Kobo media URL (live sync). */
@@ -177,6 +303,7 @@ export interface KoboImportResult {
   passages_created: number
   recordings_created: number
   tasks_created: number
+  skip_reasons?: string[]
 }
 
 export interface Marks {
@@ -203,24 +330,27 @@ export function marksPayload(m: Marks) {
 export interface ErrorTag {
   code: string
   label: string
-  /** true = Error chip, false = Correct chip, null = leave chip as-is (e.g. INS). */
+  /** true = real mistake, false = note, null = special (AUD/UNSURE). */
   countsAsError: boolean | null
 }
 
-/** Annex E.1 default list. Admins can add/remove options in Layer 2 options. */
+/** Built-in Layer 2 tags (Nov 2026 change spec). Admins can add/remove in Layer 2 options. */
 export const DEFAULT_ERROR_TAGS: ErrorTag[] = [
-  { code: 'SUB', label: 'Substitution', countsAsError: true },
-  { code: 'MIS', label: 'Mispronunciation', countsAsError: true },
-  { code: 'OMI', label: 'Omission', countsAsError: true },
-  { code: 'INS', label: 'Insertion', countsAsError: null },
-  { code: 'PRO', label: 'Prompted', countsAsError: true },
-  { code: 'SC', label: 'Self-correction', countsAsError: false },
-  { code: 'REP', label: 'Repetition', countsAsError: false },
-  { code: 'HES', label: 'Hesitation', countsAsError: false },
-  { code: 'PAR', label: 'Partial word', countsAsError: true },
-  { code: 'CS', label: 'Code-switch', countsAsError: true },
-  { code: 'TRN', label: 'Transposition', countsAsError: false },
-  { code: 'UNI', label: 'Unintelligible', countsAsError: true },
+  { code: 'SUB', label: 'Said a different word / کوئی اور لفظ پڑھا', countsAsError: true },
+  { code: 'MIS', label: 'Said it wrong / لفظ غلط پڑھا', countsAsError: true },
+  { code: 'OMI', label: 'Skipped word / لفظ چھوڑ دیا', countsAsError: true },
+  { code: 'TOLD', label: 'Got stuck / was told the word / اٹک گیا', countsAsError: true },
+  { code: 'PAR', label: "Didn't finish the word / لفظ ادھورا چھوڑا", countsAsError: true },
+  { code: 'WB', label: 'Joined or broke words / الفاظ جوڑے یا توڑے', countsAsError: true },
+  { code: 'TRN', label: 'Words in wrong order / ترتیب بدل دی', countsAsError: true },
+  { code: 'UNI', label: "Can't understand the child / سمجھ نہیں آیا", countsAsError: true },
+  { code: 'SC', label: 'Fixed it themselves / خود درست کیا', countsAsError: false },
+  { code: 'REP', label: 'Repeated / دہرایا', countsAsError: false },
+  { code: 'HES', label: 'Paused briefly / تھوڑا رکا', countsAsError: false },
+  { code: 'SND', label: 'Spelled it out first / ہجے کر کے پڑھا', countsAsError: false },
+  { code: 'ACC', label: 'Accent, but right word / لہجے کا فرق', countsAsError: false },
+  { code: 'AUD', label: 'Audio problem / آواز کا مسئلہ', countsAsError: null },
+  { code: 'UNSURE', label: 'Not sure / یقین نہیں', countsAsError: null },
 ]
 
 /** @deprecated Prefer DEFAULT_ERROR_TAGS or api.errorTags(). Kept for older imports. */

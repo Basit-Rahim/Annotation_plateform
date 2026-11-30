@@ -121,6 +121,8 @@ def test_full_flow(drop_dir, storage_dir):
     [rec] = data["recordings"]
     [l2] = rec["annotations"]["layer_2"]
     assert l2["words"][1] == {"word_index": 2, "is_error": True, "error_tag": "SUB"}
+    assert l2["recited"] is False
+    assert l2["speech_difficulty"] is False
     assert l2["first_word_mark_seconds"] == 0.4
     assert l2["insertions"] == [
         {

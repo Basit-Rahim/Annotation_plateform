@@ -10,7 +10,7 @@ from app.models import AnnotationLayer1, AnnotationLayer2, Passage, Recording, T
 from app.models._common import utcnow
 from app.models.task import STATUS_SUBMITTED
 from app.services.normalisation import NORMALISATION_VERSION, NormalisationError, normalise
-from app.services.taxonomy import ERROR_TAGS
+from app.services.taxonomy import list_tags
 
 EXPORT_SCHEMA_VERSION = "1.0.0"
 
@@ -74,6 +74,8 @@ def build_export(db: Session) -> dict[str, Any]:
                 "annotator_email": emails.get(a.annotator_id),
                 "submitted_at": a.submitted_at.isoformat(),
                 **_marks(a),
+                "recited": a.recited,
+                "speech_difficulty": a.speech_difficulty,
                 "words": [
                     {"word_index": w.word_index, "is_error": w.is_error, "error_tag": w.error_tag} for w in a.words
                 ],
@@ -124,12 +126,16 @@ def build_export(db: Session) -> dict[str, Any]:
         "schema_version": EXPORT_SCHEMA_VERSION,
         "normalisation_version": NORMALISATION_VERSION,
         "exported_at": utcnow().isoformat(),
-        "error_tags": [{"code": t.code, "label": t.label, "counts_as_error": t.counts_as_error} for t in ERROR_TAGS],
+        "error_tags": [{"code": t.code, "label": t.label, "counts_as_error": t.counts_as_error} for t in list_tags(db)],
         "passages": [
             {
                 "passage_id": str(p.id),
                 "code": p.code,
                 "title": p.title,
+                "title_urdu": p.title_urdu,
+                "title_en": p.title_en,
+                "level": p.level,
+                "grade": p.grade,
                 "tokens": [
                     {
                         "word_index": t.word_index,

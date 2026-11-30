@@ -5,7 +5,6 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
-from app.services.taxonomy import ERROR_TAG_CODES
 
 Layer = Literal["layer_1", "layer_2"]
 NoiseLevel = Literal["quiet", "moderate", "noisy"]
@@ -62,23 +61,76 @@ class PasswordReset(BaseModel):
 class TokenOut(ORMModel):
     word_index: int
     printed_word: str
+    line_index: int = 1
+    core: str | None = None
+    leading_punct: str | None = None
+    trailing_punct: str | None = None
 
 
 class PassageCreate(BaseModel):
     code: str = Field(min_length=1)
     title: str = Field(min_length=1)
     urdu_text: str = Field(min_length=1)
+    title_urdu: str | None = None
+    title_en: str | None = None
+    level: str | None = None
+    grade: int | None = None
 
 
 class PassageOut(ORMModel):
     id: uuid.UUID
     code: str
     title: str
+    title_urdu: str | None = None
+    title_en: str | None = None
+    level: str | None = None
+    grade: int | None = None
     urdu_text: str
     created_at: datetime
     tokens: list[TokenOut]
     # Recordings (including withdrawn ones) that use this passage; >0 blocks deletion.
     recording_count: int = 0
+
+
+class PassagePdfPreviewItem(BaseModel):
+    """One passage parsed from a PDF, shown for review before any DB write."""
+
+    code: str
+    title: str
+    title_urdu: str | None = None
+    title_en: str | None = None
+    level: str | None = None
+    grade: int | None = None
+    urdu_text: str
+    word_count: int
+    status: Literal["new", "exists"]
+    existing_title: str | None = None
+
+
+class PassagePdfPreview(BaseModel):
+    filename: str
+    passages: list[PassagePdfPreviewItem]
+
+
+class PassagePdfConfirmIn(BaseModel):
+    """Admin-confirmed subset of a PDF preview to create."""
+
+    filename: str = Field(min_length=1)
+    passages: list[PassageCreate] = Field(min_length=1)
+
+
+class PassageUploadSkip(BaseModel):
+    code: str
+    reason: str
+
+
+class PassageUploadResult(BaseModel):
+    """Result after the admin confirms creating passages from a PDF preview."""
+
+    filename: str
+    parsed_count: int
+    created: list[PassageOut]
+    skipped: list[PassageUploadSkip]
 
 
 # --- ingestion / recordings -------------------------------------------------
@@ -152,6 +204,62 @@ class TaskOut(BaseModel):
     audio_url: str
     # Only populated for layer_2: Layer 1 transcribers never see the passage.
     tokens: list[TokenOut] | None = None
+    assigned_to_id: uuid.UUID | None = None
+    assigned_to_email: str | None = None
+
+
+AssignmentScope = Literal["all", "passages", "recordings"]
+
+
+class AssignTasksIn(BaseModel):
+    annotator_id: uuid.UUID
+    layer: Layer | Literal["both"] = "both"
+    scope: AssignmentScope = "all"
+    passage_codes: list[str] | None = None
+    recording_ids: list[uuid.UUID] | None = None
+
+
+class AssignTasksResult(BaseModel):
+    assigned: int
+    skipped: int
+
+
+class MyWorkItem(BaseModel):
+    id: uuid.UUID
+    layer: Layer
+    status: str
+    recording_id: uuid.UUID
+    source_ref: str
+    passage_code: str
+    duration_seconds: float | None = None
+    submitted_at: datetime | None = None
+    summary: str | None = None
+
+
+class MyWorkCounts(BaseModel):
+    remaining: int
+    in_progress: int
+    submitted: int
+    total: int
+
+
+class MyWorkOut(BaseModel):
+    counts: MyWorkCounts
+    remaining: list[MyWorkItem]
+    submitted: list[MyWorkItem]
+
+
+class AssignableRecording(BaseModel):
+    id: uuid.UUID
+    source_ref: str
+    passage_code: str
+    grade: int
+    withdrawn_at: datetime | None
+    layer_1_status: str | None = None
+    layer_2_status: str | None = None
+    layer_1_assigned_to: str | None = None
+    layer_2_assigned_to: str | None = None
+    audio_url: str
 
 
 class DraftIn(BaseModel):
@@ -194,12 +302,13 @@ class WordJudgement(BaseModel):
 
     @field_validator("error_tag")
     @classmethod
-    def _known_tag(cls, v: str | None) -> str | None:
+    def _normalize_tag(cls, v: str | None) -> str | None:
         if v in (None, ""):
             return None
-        if v not in ERROR_TAG_CODES:
-            raise ValueError(f"unknown error tag {v!r}")
-        return v
+        code = v.strip().upper()
+        if not code:
+            return None
+        return code
 
 
 class InsertionIn(BaseModel):
@@ -211,6 +320,8 @@ class InsertionIn(BaseModel):
 class Layer2Submit(MarksIn):
     words: list[WordJudgement]
     insertions: list[InsertionIn] = []
+    recited: bool = False
+    speech_difficulty: bool = False
 
 
 class SubmitOut(BaseModel):

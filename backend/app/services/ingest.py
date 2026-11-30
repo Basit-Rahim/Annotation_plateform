@@ -39,14 +39,85 @@ def storage_dir() -> Path:
     return Path(get_settings().audio_storage_dir)
 
 
+def _matroska_duration(path: Path) -> float | None:
+    """Read Duration from a WebM/Matroska Info header.
+
+    mutagen cannot open many .webm files. Blind byte scans for element IDs also
+    false-match inside media payloads, so we only accept a sane duration.
+    """
+    import struct
+
+    def read_vint(data: bytes, i: int) -> tuple[int, int]:
+        b0 = data[i]
+        if b0 == 0:
+            raise ValueError("invalid vint")
+        mask = 0x80
+        length = 1
+        while b0 & mask == 0:
+            mask >>= 1
+            length += 1
+            if length > 8:
+                raise ValueError("vint too long")
+        value = b0 & (mask - 1)
+        for j in range(1, length):
+            value = (value << 8) | data[i + j]
+        return value, length
+
+    # Info lives near the start; keep the window small to avoid media false matches.
+    data = path.read_bytes()[:8192]
+    scale = 1_000_000  # default TimecodeScale (ns per tick)
+    # Prefer the first TimecodeScale before any Duration we accept.
+    j = data.find(bytes.fromhex("2ad7b1"))
+    if j >= 0:
+        try:
+            size, sl = read_vint(data, j + 3)
+            payload = data[j + 3 + sl : j + 3 + sl + size]
+            if payload:
+                scale = int.from_bytes(payload, "big") or scale
+        except Exception:
+            pass
+
+    idx = 0
+    while True:
+        j = data.find(bytes.fromhex("4489"), idx)
+        if j < 0:
+            break
+        try:
+            size, sl = read_vint(data, j + 2)
+            # Duration is a float; real headers use 4 or 8 bytes.
+            if size not in (4, 8):
+                idx = j + 1
+                continue
+            payload = data[j + 2 + sl : j + 2 + sl + size]
+            if len(payload) != size:
+                idx = j + 1
+                continue
+            ticks = struct.unpack(">f" if size == 4 else ">d", payload)[0]
+            seconds = float(ticks) * scale / 1_000_000_000
+            # ORF clips are seconds–minutes; reject garbage from false ID matches.
+            if 0.05 <= seconds <= 18_000:
+                return round(seconds, 3)
+        except Exception:
+            pass
+        idx = j + 1
+    return None
+
+
 def audio_duration(path: Path) -> float | None:
     try:
         info = mutagen.File(path)
     except Exception:
-        return None
-    if info is None or getattr(info, "info", None) is None:
-        return None
-    return round(float(info.info.length), 3)
+        info = None
+    if info is not None and getattr(info, "info", None) is not None:
+        try:
+            seconds = round(float(info.info.length), 3)
+            if 0.05 <= seconds <= 18_000:
+                return seconds
+        except Exception:
+            pass
+    if path.suffix.lower() in {".webm", ".mkv", ".mka"}:
+        return _matroska_duration(path)
+    return None
 
 
 def _drop_files() -> list[Path]:

@@ -17,7 +17,7 @@ from app.models.task import LAYER_1, LAYER_2
 from app.schemas import Layer1Submit, Layer2Submit, MarksIn
 from app.services import audit, checkout, drafts
 from app.services.normalisation import NormalisationError, normalise
-from app.services.taxonomy import ERROR_CODES, INSERTION_CODE, NON_ERROR_CODES
+from app.services.taxonomy import INSERTION_CODE, tag_sets
 
 
 def _invalid(detail: str) -> HTTPException:
@@ -63,18 +63,30 @@ def submit_layer_1(db: Session, user: User, task_id: uuid.UUID, body: Layer1Subm
     return annotation
 
 
-def _check_words(body: Layer2Submit, word_indices: list[int]) -> None:
+def _check_words(
+    body: Layer2Submit,
+    word_indices: list[int],
+    *,
+    all_codes: frozenset[str],
+    error_codes: frozenset[str],
+    non_error_codes: frozenset[str],
+) -> None:
     submitted = [w.word_index for w in body.words]
     if len(submitted) != len(set(submitted)):
         raise _invalid("A word was judged more than once")
     if sorted(submitted) != word_indices:
         raise _invalid("Every printed word must have exactly one judgement")
+    either_codes = all_codes - error_codes - non_error_codes - {INSERTION_CODE}
     for w in body.words:
         if w.error_tag == INSERTION_CODE:
             raise _invalid(f"Word {w.word_index}: INS belongs on an insertion slot, not a word row")
-        if w.is_error and w.error_tag not in ERROR_CODES:
-            raise _invalid(f"Word {w.word_index}: an error needs one of {sorted(ERROR_CODES)}")
-        if not w.is_error and w.error_tag is not None and w.error_tag not in NON_ERROR_CODES:
+        if w.error_tag is not None and w.error_tag not in all_codes:
+            raise _invalid(f"Word {w.word_index}: unknown error tag {w.error_tag!r}")
+        if w.is_error:
+            allowed = error_codes | either_codes
+            if w.error_tag not in allowed:
+                raise _invalid(f"Word {w.word_index}: an error needs one of {sorted(allowed)}")
+        elif w.error_tag is not None and w.error_tag in error_codes:
             raise _invalid(f"Word {w.word_index}: tag {w.error_tag} counts as an error; mark the word as Error")
 
 
@@ -101,7 +113,8 @@ def submit_layer_2(db: Session, user: User, task_id: uuid.UUID, body: Layer2Subm
             select(PassageToken.word_index).where(PassageToken.passage_id == passage_id).order_by(PassageToken.word_index)
         )
     )
-    _check_words(body, word_indices)
+    all_codes, error_codes, non_error_codes = tag_sets(db)
+    _check_words(body, word_indices, all_codes=all_codes, error_codes=error_codes, non_error_codes=non_error_codes)
     _check_insertions(body, len(word_indices))
 
     annotation = AnnotationLayer2(
@@ -110,6 +123,8 @@ def submit_layer_2(db: Session, user: User, task_id: uuid.UUID, body: Layer2Subm
         first_word_mark_seconds=body.first_word_mark_seconds,
         last_word_mark_seconds=body.last_word_mark_seconds,
         boundary_60s_mark_seconds=body.boundary_60s_mark_seconds,
+        recited=body.recited,
+        speech_difficulty=body.speech_difficulty,
         words=[
             AnnotationLayer2Word(word_index=w.word_index, is_error=w.is_error, error_tag=w.error_tag)
             for w in body.words

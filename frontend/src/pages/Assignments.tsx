@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
-import { api, errorMessage } from '../api/client'
+import { api, errorMessage, resolveAudioUrl } from '../api/client'
 import type { AssignableRecording, AssignmentScope, Layer, Passage, UserRow } from '../api/types'
 import { Alert } from '../components/Alert'
 
@@ -12,6 +12,7 @@ export function Assignments() {
   const [scope, setScope] = useState<AssignmentScope>('all')
   const [selectedPassages, setSelectedPassages] = useState<string[]>([])
   const [selectedRecordings, setSelectedRecordings] = useState<string[]>([])
+  const [listeningId, setListeningId] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [success, setSuccess] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
@@ -19,22 +20,18 @@ export function Assignments() {
   const load = useCallback(async () => {
     setError(null)
     try {
-      const [users, passageList] = await Promise.all([api.users(), api.passages()])
+      const [users, passageList, recordingList] = await Promise.all([
+        api.users(),
+        api.passages(),
+        api.assignableRecordings(),
+      ])
       const activeAnnotators = users.filter((u) => u.role === 'annotator' && u.is_active)
       setAnnotators(activeAnnotators)
       setPassages(passageList)
+      setRecordings(recordingList)
       setAnnotatorId((current) => current || activeAnnotators[0]?.id || '')
     } catch (err) {
       setError(errorMessage(err))
-      return
-    }
-    try {
-      setRecordings(await api.assignableRecordings())
-    } catch (err) {
-      setRecordings([])
-      setError(
-        `${errorMessage(err)} — assignment APIs are not on this server yet. Active annotators still load from Users.`,
-      )
     }
   }, [])
 
@@ -46,6 +43,22 @@ export function Assignments() {
     () => annotators.find((a) => a.id === annotatorId) ?? null,
     [annotators, annotatorId],
   )
+
+  const canAssign = useMemo(() => {
+    if (!annotatorId || busy) return false
+    if (scope === 'passages') return selectedPassages.length > 0
+    if (scope === 'recordings') return selectedRecordings.length > 0
+    return true
+  }, [annotatorId, busy, scope, selectedPassages.length, selectedRecordings.length])
+
+  const assignHint = useMemo(() => {
+    if (!annotatorId) return 'Select an annotator first'
+    if (scope === 'passages' && selectedPassages.length === 0) return 'Select at least one passage'
+    if (scope === 'recordings' && selectedRecordings.length === 0) return 'Select at least one recording'
+    if (scope === 'recordings') return `${selectedRecordings.length} recording(s) selected`
+    if (scope === 'passages') return `${selectedPassages.length} passage(s) selected`
+    return 'All recordings will be assigned'
+  }, [annotatorId, scope, selectedPassages.length, selectedRecordings.length])
 
   function togglePassage(code: string) {
     setSelectedPassages((all) => (all.includes(code) ? all.filter((c) => c !== code) : [...all, code]))
@@ -62,6 +75,14 @@ export function Assignments() {
   async function run(action: 'assign' | 'unassign') {
     if (!annotatorId) {
       setError('Select an annotator')
+      return
+    }
+    if (scope === 'passages' && selectedPassages.length === 0) {
+      setError('Select at least one passage')
+      return
+    }
+    if (scope === 'recordings' && selectedRecordings.length === 0) {
+      setError('Select at least one recording')
       return
     }
     setBusy(true)
@@ -86,12 +107,27 @@ export function Assignments() {
     }
   }
 
+  function ActionButtons() {
+    return (
+      <div className="assign-actions">
+        <button className="primary" disabled={!canAssign} onClick={() => void run('assign')}>
+          {busy ? 'Working…' : 'Assign'}
+        </button>
+        <button disabled={!canAssign} onClick={() => void run('unassign')}>
+          Unassign
+        </button>
+        <span className="muted small-text">{assignHint}</span>
+      </div>
+    )
+  }
+
   return (
     <>
       <h1>Assignments</h1>
       <p className="muted">
-        Assign all recordings, a subset of passages, or specific audio files to an annotator. Assigned tasks are offered
-        to that annotator first; other annotators cannot take them.
+        Assign all recordings, a subset of passages, or specific audio files to an annotator. Choosing a passage
+        assigns every recording for that passage (for the selected layer). Annotators only receive tasks you assign
+        here — nothing is available from the open pool.
       </p>
       <Alert kind="error">{error}</Alert>
       <Alert kind="success">{success}</Alert>
@@ -124,7 +160,13 @@ export function Assignments() {
           </label>
           <label className="field">
             Scope
-            <select value={scope} onChange={(e) => setScope(e.target.value as AssignmentScope)}>
+            <select
+              value={scope}
+              onChange={(e) => {
+                setScope(e.target.value as AssignmentScope)
+                setError(null)
+              }}
+            >
               <option value="all">All recordings</option>
               <option value="passages">Subset of passages</option>
               <option value="recordings">Specific recordings</option>
@@ -163,8 +205,8 @@ export function Assignments() {
 
         {scope === 'recordings' && (
           <div style={{ marginTop: '1rem' }}>
-            <div className="row">
-              <h2 style={{ margin: 0 }}>Recordings</h2>
+            <div className="row" style={{ alignItems: 'center', gap: '0.75rem', flexWrap: 'wrap' }}>
+              <h2 style={{ margin: 0 }}>Select recordings</h2>
               <button type="button" className="small" onClick={selectAllRecordings}>
                 Select all
               </button>
@@ -172,6 +214,7 @@ export function Assignments() {
                 Clear
               </button>
             </div>
+            <p className="muted small-text">Tick the audio files, then press Assign.</p>
             {recordings.length === 0 ? (
               <p className="muted">No recordings yet.</p>
             ) : (
@@ -183,8 +226,6 @@ export function Assignments() {
                     <th>Passage</th>
                     <th>L1</th>
                     <th>L2</th>
-                    <th>Assigned L1</th>
-                    <th>Assigned L2</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -202,8 +243,6 @@ export function Assignments() {
                       <td>{r.passage_code}</td>
                       <td>{r.layer_1_status ?? '—'}</td>
                       <td>{r.layer_2_status ?? '—'}</td>
-                      <td className="muted small-text">{r.layer_1_assigned_to ?? '—'}</td>
-                      <td className="muted small-text">{r.layer_2_assigned_to ?? '—'}</td>
                     </tr>
                   ))}
                 </tbody>
@@ -211,15 +250,69 @@ export function Assignments() {
             )}
           </div>
         )}
+      </div>
 
-        <div className="row" style={{ marginTop: '1rem' }}>
-          <button className="primary" disabled={busy || !annotatorId} onClick={() => void run('assign')}>
-            {busy ? 'Working…' : 'Assign'}
-          </button>
-          <button disabled={busy || !annotatorId} onClick={() => void run('unassign')}>
-            Unassign
-          </button>
-        </div>
+      <div className="assign-sticky">
+        <ActionButtons />
+      </div>
+
+      <div className="panel" style={{ marginTop: '1.25rem' }}>
+        <h2 style={{ marginTop: 0 }}>Recordings ({recordings.length})</h2>
+        <p className="muted small-text">
+          Listen to audio and see current Layer 1 / Layer 2 assignment status. To assign specific files, set Scope to
+          “Specific recordings” above.
+        </p>
+        {recordings.length === 0 ? (
+          <p className="muted">No active recordings yet. Import from Kobo or ingest audio first.</p>
+        ) : (
+          <table className="data">
+            <thead>
+              <tr>
+                <th>File</th>
+                <th>Passage</th>
+                <th>Grade</th>
+                <th>L1</th>
+                <th>L2</th>
+                <th>Assigned L1</th>
+                <th>Assigned L2</th>
+                <th>Audio</th>
+              </tr>
+            </thead>
+            <tbody>
+              {recordings.map((r) => (
+                <tr key={r.id}>
+                  <td>{r.source_ref}</td>
+                  <td>{r.passage_code}</td>
+                  <td>{r.grade}</td>
+                  <td>{r.layer_1_status ?? '—'}</td>
+                  <td>{r.layer_2_status ?? '—'}</td>
+                  <td className="muted small-text">{r.layer_1_assigned_to ?? '—'}</td>
+                  <td className="muted small-text">{r.layer_2_assigned_to ?? '—'}</td>
+                  <td>
+                    {listeningId === r.id ? (
+                      <div style={{ minWidth: '14rem' }}>
+                        <audio
+                          controls
+                          autoPlay
+                          src={resolveAudioUrl(r.audio_url)}
+                          style={{ width: '100%', height: '2rem' }}
+                          onEnded={() => setListeningId(null)}
+                        />
+                        <button type="button" className="small" style={{ marginTop: '0.25rem' }} onClick={() => setListeningId(null)}>
+                          Close
+                        </button>
+                      </div>
+                    ) : (
+                      <button type="button" className="small" onClick={() => setListeningId(r.id)}>
+                        Listen
+                      </button>
+                    )}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        )}
       </div>
     </>
   )

@@ -21,6 +21,14 @@ export function KoboImport() {
   const [error, setError] = useState<string | null>(null)
   const [success, setSuccess] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
+  const [importProgress, setImportProgress] = useState<{
+    total: number
+    done: number
+    uploaded: number
+    skipped: number
+    failed: number
+    current: string | null
+  } | null>(null)
 
   const load = useCallback(async () => {
     const [cfg, list] = await Promise.all([api.koboConfig(), api.koboList()])
@@ -48,6 +56,19 @@ export function KoboImport() {
 
   function selectVisiblePending() {
     setSelected(visible.filter((r) => !r.imported).map((r) => r.id))
+  }
+
+  const selectableVisible = useMemo(() => visible.filter((r) => !r.imported), [visible])
+  const allVisibleSelected =
+    selectableVisible.length > 0 && selectableVisible.every((r) => selected.includes(r.id))
+
+  function selectAllVisible() {
+    setSelected(selectableVisible.map((r) => r.id))
+  }
+
+  function toggleSelectAllVisible() {
+    if (allVisibleSelected) setSelected([])
+    else selectAllVisible()
   }
 
   async function saveCredentials() {
@@ -123,20 +144,98 @@ export function KoboImport() {
       setError('Select at least one pending submission')
       return
     }
+    const queue = [...selected]
+    const byId = new Map(rows.map((r) => [r.id, r]))
     setBusy(true)
     setError(null)
     setSuccess(null)
+    setImportProgress({
+      total: queue.length,
+      done: 0,
+      uploaded: 0,
+      skipped: 0,
+      failed: 0,
+      current: byId.get(queue[0])?.audio_filename ?? queue[0],
+    })
+
+    let uploaded = 0
+    let skipped = 0
+    let failed = 0
+    let already = 0
+    let passages = 0
+    let recordings = 0
+    let tasks = 0
+    const remaining = new Set(queue)
+    const failNotes: string[] = []
+    const problemSkips: string[] = []
+
+    const isBenignSkip = (reason: string) =>
+      /already imported|recording already exists|already imported or missing/i.test(reason)
+
     try {
-      const result = await api.koboImport(selected)
-      setSelected([])
+      for (let i = 0; i < queue.length; i++) {
+        const id = queue[i]
+        const row = byId.get(id)
+        const label = row?.audio_filename || row?.passage_title || id
+        setImportProgress({
+          total: queue.length,
+          done: i,
+          uploaded,
+          skipped,
+          failed,
+          current: label,
+        })
+        try {
+          const result = await api.koboImport([id])
+          uploaded += result.imported
+          skipped += result.skipped
+          passages += result.passages_created
+          recordings += result.recordings_created
+          tasks += result.tasks_created
+          for (const reason of result.skip_reasons ?? []) {
+            if (isBenignSkip(reason)) {
+              already += 1
+              remaining.delete(id)
+              setRows((all) => all.map((r) => (r.id === id ? { ...r, imported: true } : r)))
+            } else {
+              problemSkips.push(reason)
+            }
+          }
+          if (result.imported > 0) {
+            remaining.delete(id)
+            setRows((all) => all.map((r) => (r.id === id ? { ...r, imported: true } : r)))
+          }
+        } catch (err) {
+          failed += 1
+          failNotes.push(`${label}: ${errorMessage(err)}`)
+        }
+        setImportProgress({
+          total: queue.length,
+          done: i + 1,
+          uploaded,
+          skipped,
+          failed,
+          current: i + 1 < queue.length ? (byId.get(queue[i + 1])?.audio_filename ?? queue[i + 1]) : null,
+        })
+      }
+      setSelected([...remaining])
       await load()
-      setSuccess(
-        `Imported ${result.imported} · skipped ${result.skipped} · passages ${result.passages_created} · recordings ${result.recordings_created} · tasks ${result.tasks_created}.`,
-      )
-    } catch (err) {
-      setError(errorMessage(err))
+      const summary =
+        `Imported ${uploaded} of ${queue.length}` +
+        ` · uploaded audio ${recordings}` +
+        (already ? ` · already on server ${already}` : '') +
+        (skipped - already > 0 ? ` · skipped ${skipped - already}` : '') +
+        (failed ? ` · failed ${failed}` : '') +
+        ` · passages ${passages}` +
+        ` · tasks ${tasks}.`
+      setSuccess(summary)
+      const notes = [...failNotes, ...problemSkips]
+      if (notes.length) {
+        setError(notes.slice(0, 5).join(' · ') + (notes.length > 5 ? ` · +${notes.length - 5} more` : ''))
+      }
     } finally {
       setBusy(false)
+      setImportProgress(null)
     }
   }
 
@@ -282,18 +381,49 @@ export function KoboImport() {
             <option value="all">All</option>
           </select>
         </label>
-        <button className="small" type="button" onClick={selectVisiblePending}>
+        <button className="small" type="button" onClick={selectAllVisible} disabled={selectableVisible.length === 0}>
+          Select all
+        </button>
+        <button className="small" type="button" onClick={selectVisiblePending} disabled={selectableVisible.length === 0}>
           Select pending
         </button>
-        <button className="small" type="button" onClick={() => setSelected([])}>
+        <button className="small" type="button" onClick={() => setSelected([])} disabled={selected.length === 0}>
           Clear selection
         </button>
         <span className="muted small-text">{selected.length} selected · {visible.length} shown</span>
         <div className="spacer" />
         <button className="primary" disabled={busy || selected.length === 0} onClick={() => void importSelected()}>
-          Import & save locally
+          {importProgress
+            ? `Importing ${importProgress.done}/${importProgress.total}…`
+            : 'Import & save locally'}
         </button>
       </div>
+
+      {importProgress && (
+        <div className="panel import-progress" style={{ marginBottom: '1rem' }}>
+          <div className="row" style={{ justifyContent: 'space-between', gap: '1rem' }}>
+            <strong>
+              Importing {importProgress.done} / {importProgress.total}
+            </strong>
+            <span className="muted small-text">
+              Uploaded {importProgress.uploaded}
+              {importProgress.skipped ? ` · skipped ${importProgress.skipped}` : ''}
+              {importProgress.failed ? ` · failed ${importProgress.failed}` : ''}
+            </span>
+          </div>
+          <div className="progress-track" aria-hidden="true">
+            <div
+              className="progress-fill"
+              style={{
+                width: `${importProgress.total ? (100 * importProgress.done) / importProgress.total : 0}%`,
+              }}
+            />
+          </div>
+          <p className="muted small-text" style={{ margin: '0.5rem 0 0' }}>
+            {importProgress.current ? `Downloading & saving: ${importProgress.current}` : 'Finishing…'}
+          </p>
+        </div>
+      )}
 
       {visible.length === 0 ? (
         <p className="muted">No submissions yet. Configure Kobo and sync, or switch to mock feed.</p>
@@ -301,9 +431,18 @@ export function KoboImport() {
         <table className="data">
           <thead>
             <tr>
-              <th />
+              <th>
+                <input
+                  type="checkbox"
+                  aria-label="Select all visible"
+                  disabled={selectableVisible.length === 0}
+                  checked={allVisibleSelected}
+                  onChange={toggleSelectAllVisible}
+                />
+              </th>
               <th>Submitted</th>
               <th>Passage</th>
+              <th>Passage available</th>
               <th>Audio</th>
               <th>Grade</th>
               <th>Gender</th>
@@ -325,11 +464,28 @@ export function KoboImport() {
                 </td>
                 <td>{new Date(r.submitted_at).toLocaleString()}</td>
                 <td>
-                  <b>{r.passage_code}</b>
-                  <div className="muted small-text">{r.passage_title}</div>
-                  <div className="urdu" style={{ fontSize: 16, lineHeight: 1.8 }} dir="rtl">
-                    {r.urdu_text}
+                  <b>{r.passage_code !== 'KOBOTOOL' ? r.passage_code : '—'}</b>
+                  <div style={{ marginTop: '0.2rem' }}>
+                    {r.passage_title}
+                    {r.passage_level ? (
+                      <span className="muted small-text"> · {r.passage_level}</span>
+                    ) : null}
+                    {r.passage_grade != null ? (
+                      <span className="muted small-text"> · Grade {r.passage_grade}</span>
+                    ) : null}
                   </div>
+                  {r.urdu_text && /[\u0600-\u06FF]/.test(r.urdu_text) ? (
+                    <div className="urdu muted small-text" style={{ marginTop: '0.25rem', lineHeight: 1.8 }} dir="rtl">
+                      {r.urdu_text.length > 120 ? `${r.urdu_text.slice(0, 120)}…` : r.urdu_text}
+                    </div>
+                  ) : null}
+                </td>
+                <td>
+                  {r.passage_matched || (r.passage_code && r.passage_code !== 'KOBOTOOL') ? (
+                    <span className="badge submitted">Yes · {r.passage_code}</span>
+                  ) : (
+                    <span className="badge available">No</span>
+                  )}
                 </td>
                 <td>
                   {r.audio_filename}

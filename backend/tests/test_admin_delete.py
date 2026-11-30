@@ -49,8 +49,8 @@ MARKS = {"first_word_mark_seconds": 0.5, "last_word_mark_seconds": 2.25, "bounda
 
 
 def test_delete_recording_without_annotations(admin, db, make_user, make_recording, storage_dir):
-    rec = make_recording()
     annotator = make_user()
+    rec = make_recording(assigned_to=annotator)
     task = checkout.take_next(db, annotator, "layer_1")
     drafts.save_draft(db, annotator, task.id, {"transcript": "ایک"})
     audio = storage_dir / f"{rec.id}.wav"
@@ -68,8 +68,8 @@ def test_delete_recording_without_annotations(admin, db, make_user, make_recordi
 
 
 def test_recording_with_annotations_needs_force(admin, db, make_user, make_recording, storage_dir):
-    rec = make_recording()
     annotator = make_user()
+    rec = make_recording(assigned_to=annotator)
     task = checkout.take_next(db, annotator, "layer_1")
     annotations.submit_layer_1(db, annotator, task.id, Layer1Submit(transcript_urdu="ایک", **MARKS), None)
 

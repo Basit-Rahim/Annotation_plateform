@@ -9,6 +9,8 @@ import type {
   Layer,
   Me,
   Passage,
+  PassagePdfPreview,
+  PassageUploadResult,
   RecordingRow,
   ScanFile,
   Stats,
@@ -17,6 +19,7 @@ import type {
   AssignTasksResult,
   SubmissionDetail,
   SubmissionRow,
+  SubmissionStats,
   Task,
   Token,
   UserRow,
@@ -90,7 +93,7 @@ interface MockState {
   kobo: MockKoboDb
 }
 
-const KEY = 'annot:demo:state:v7'
+const KEY = 'annot:demo:state:v8'
 const LEASE_MS = 120 * 60 * 1000
 const DEMO_AUDIO_URL = 'https://upload.wikimedia.org/wikipedia/commons/4/45/En-us-hello.ogg'
 
@@ -107,6 +110,7 @@ function seedKoboDb(): MockKoboDb {
         submitted_at: '2026-03-20T09:14:00.000Z',
         passage_code: 'K01',
         passage_title: 'Kobo Passage — School Day',
+        passage_level: null,
         urdu_text: 'صبح سکول جانا خوشی کی بات ہے',
         audio_filename: 'kobo-1001-school-day.wav',
         duration_seconds: 14.6,
@@ -128,6 +132,7 @@ function seedKoboDb(): MockKoboDb {
         submitted_at: '2026-03-20T10:02:00.000Z',
         passage_code: 'K01',
         passage_title: 'Kobo Passage — School Day',
+        passage_level: null,
         urdu_text: 'صبح سکول جانا خوشی کی بات ہے',
         audio_filename: 'kobo-1002-school-day.mp3',
         duration_seconds: 16.1,
@@ -149,6 +154,7 @@ function seedKoboDb(): MockKoboDb {
         submitted_at: '2026-03-21T08:40:00.000Z',
         passage_code: 'K02',
         passage_title: 'Kobo Passage — Market',
+        passage_level: null,
         urdu_text: 'بازار میں پھل اور سبزیاں ملتی ہیں',
         audio_filename: 'kobo-1003-market.wav',
         duration_seconds: 18.4,
@@ -170,6 +176,7 @@ function seedKoboDb(): MockKoboDb {
         submitted_at: '2026-03-21T11:18:00.000Z',
         passage_code: 'P01',
         passage_title: 'Demo Passage 1',
+        passage_level: null,
         urdu_text: 'یہ ایک ڈیمو عبارت ہے',
         audio_filename: 'kobo-1004-demo-p01.wav',
         duration_seconds: 12.0,
@@ -235,6 +242,10 @@ function initialState(): MockState {
       id: `p_${uid()}`,
       code: 'P01',
       title: 'Demo Passage 1',
+      title_urdu: 'Demo Passage 1',
+      title_en: null,
+      level: null,
+      grade: null,
       urdu_text: 'یہ ایک ڈیمو عبارت ہے',
       created_at: nowIso(),
       tokens: makeTokens('یہ ایک ڈیمو عبارت ہے'),
@@ -244,6 +255,10 @@ function initialState(): MockState {
       id: `p_${uid()}`,
       code: 'P02',
       title: 'Demo Passage 2',
+      title_urdu: 'Demo Passage 2',
+      title_en: null,
+      level: null,
+      grade: null,
       urdu_text: 'بچہ اردو بلند آواز سے پڑھتا ہے',
       created_at: nowIso(),
       tokens: makeTokens('بچہ اردو بلند آواز سے پڑھتا ہے'),
@@ -470,9 +485,42 @@ function submissionSummary(task: MockTask): string {
   return `${words.length} words · ${errors} marked error`
 }
 
+function layer2MetricsFromTask(state: MockState, task: MockTask) {
+  const passage = state.passages.find((p) => p.code === task.passage_code)
+  const passageWordCount = passage?.tokens.length ?? 0
+  const payload = (task.payload ?? {}) as {
+    words?: { word_index: number; is_error?: boolean; error_tag?: string | null }[]
+    insertions?: unknown[]
+  }
+  const nonError = new Set(state.errorTags.filter((t) => t.countsAsError === false).map((t) => t.code))
+  let sub = 0
+  let omi = 0
+  let other = 0
+  let errorWords = 0
+  for (const w of payload.words ?? []) {
+    if (!w.is_error) continue
+    if (w.error_tag && nonError.has(w.error_tag)) continue
+    errorWords += 1
+    if (w.error_tag === 'SUB') sub += 1
+    else if (w.error_tag === 'OMI') omi += 1
+    else other += 1
+  }
+  const ins = (payload.insertions ?? []).length
+  const denom = Math.max(passageWordCount, 1)
+  return {
+    passage_word_count: passageWordCount,
+    error_word_count: errorWords,
+    word_error_rate: Math.round(((errorWords + ins) / denom) * 10000) / 10000,
+    sub_count: sub,
+    omi_count: omi,
+    ins_count: ins,
+    other_error_count: other,
+  }
+}
+
 function toSubmissionRow(state: MockState, task: MockTask): SubmissionRow {
   const recording = state.recordings.find((r) => r.id === task.recording_id)
-  return {
+  const base: SubmissionRow = {
     id: task.id,
     layer: task.layer,
     passage_code: task.passage_code,
@@ -481,17 +529,32 @@ function toSubmissionRow(state: MockState, task: MockTask): SubmissionRow {
     submitted_by_email: task.submitted_by_email ?? 'unknown',
     submitted_at: task.submitted_at ?? task.checked_out_at ?? nowIso(),
     summary: submissionSummary(task),
+    grade: recording?.grade ?? null,
   }
+  if (task.layer === 'layer_2') {
+    const m = layer2MetricsFromTask(state, task)
+    return { ...base, ...m }
+  }
+  return base
 }
 
 function toSubmissionDetail(state: MockState, task: MockTask): SubmissionDetail {
-  return {
-    ...toSubmissionRow(state, task),
+  const row = toSubmissionRow(state, task)
+  const passage = state.passages.find((p) => p.code === task.passage_code)
+  const detail: SubmissionDetail = {
+    ...row,
     duration_seconds: task.duration_seconds,
     audio_url: task.audio_url,
     tokens: clone(task.tokens),
     payload: clone(task.payload),
+    passage_title: passage?.title ?? null,
+    passage_urdu: passage?.urdu_text ?? null,
   }
+  if (task.layer === 'layer_2') {
+    const m = layer2MetricsFromTask(state, task)
+    detail.layer2_metrics = { ...m, tag_counts: {} }
+  }
+  return detail
 }
 
 function addRecordingWithTasks(
@@ -544,10 +607,6 @@ function addRecordingWithTasks(
     })
   }
   return recordingId
-}
-
-function taskVisibleToAnnotator(task: MockTask, userId: string): boolean {
-  return !task.assigned_to_id || task.assigned_to_id === userId
 }
 
 function publicTask(task: MockTask): Task {
@@ -718,7 +777,15 @@ export const demoApi = {
     )
   },
 
-  createPassage(body: { code: string; title: string; urdu_text: string }): Promise<Passage> {
+  createPassage(body: {
+    code: string
+    title: string
+    urdu_text: string
+    title_urdu?: string | null
+    title_en?: string | null
+    level?: string | null
+    grade?: number | null
+  }): Promise<Passage> {
     return Promise.resolve(
       withState((state) => {
         const user = ensureSession(state)
@@ -729,6 +796,10 @@ export const demoApi = {
           id: `p_${uid()}`,
           code,
           title: body.title.trim(),
+          title_urdu: body.title_urdu ?? body.title.trim(),
+          title_en: body.title_en ?? null,
+          level: body.level ?? null,
+          grade: body.grade ?? null,
           urdu_text: body.urdu_text.trim(),
           created_at: nowIso(),
           tokens: makeTokens(body.urdu_text),
@@ -748,6 +819,132 @@ export const demoApi = {
         const used = state.recordings.some((r) => r.passage_id === id)
         if (used) throw new ApiError(409, 'Delete recordings that use this passage first')
         state.passages = state.passages.filter((p) => p.id !== id)
+      }),
+    )
+  },
+
+  async previewPassagesPdf(file: File): Promise<PassagePdfPreview> {
+    withState((state) => {
+      assertAdmin(ensureSession(state))
+    })
+    if (!file.name.toLowerCase().endsWith('.pdf')) throw new ApiError(400, 'Upload a .pdf file')
+    const text = await file.text()
+    const header = /^(?:Passage\s+)?(P\d{2})\b\s*[:.\-|–—]?\s*(.*)$/i
+    const lines = text.replace(/\r\n/g, '\n').replace(/\r/g, '\n').split('\n')
+    type Draft = { code: string; title: string; body: string[] }
+    const drafts: Draft[] = []
+    let cur: Draft | null = null
+    const flush = () => {
+      if (!cur) return
+      const paras = cur.body.map((l) => l.trim())
+      while (paras.length && !paras[0]) paras.shift()
+      while (paras.length && !paras[paras.length - 1]) paras.pop()
+      let title = cur.title.trim()
+      if (!title && paras.length) title = paras.shift() || ''
+      while (paras.length && !paras[0]) paras.shift()
+      const urdu = paras.join('\n').trim()
+      if (!title || !urdu.split(/\s+/).filter(Boolean).length) {
+        throw new ApiError(422, `Passage ${cur.code} is incomplete`)
+      }
+      drafts.push({ code: cur.code, title, body: [urdu] })
+      cur = null
+    }
+    for (const raw of lines) {
+      const line = raw.trim()
+      const m = line ? header.exec(line) : null
+      if (m) {
+        flush()
+        cur = { code: m[1].toUpperCase(), title: (m[2] || '').trim(), body: [] }
+        continue
+      }
+      if (cur) cur.body.push(raw.replace(/\s+$/, ''))
+    }
+    flush()
+    if (!drafts.length) {
+      const stamp = Date.now().toString(36).slice(-4).toUpperCase()
+      drafts.push(
+        { code: `D${stamp[0] || '0'}1`, title: `${file.name} · passage 1`, body: ['ڈیمو پاسیج ایک دو تین'] },
+        { code: `D${stamp[0] || '0'}2`, title: `${file.name} · passage 2`, body: ['ڈیمو پاسیج چار پانچ چھ'] },
+      )
+    }
+    const seen = new Set<string>()
+    for (const d of drafts) {
+      if (seen.has(d.code)) throw new ApiError(422, `Duplicate passage code ${d.code} inside the PDF`)
+      seen.add(d.code)
+    }
+    return withState((state) => ({
+      filename: file.name,
+      passages: drafts.map((d) => {
+        const existing = state.passages.find((p) => p.code === d.code)
+        return {
+          code: d.code,
+          title: d.title,
+          title_urdu: d.title,
+          title_en: null,
+          level: null,
+          grade: null,
+          urdu_text: d.body[0],
+          word_count: d.body[0].split(/\s+/).filter(Boolean).length,
+          status: existing ? ('exists' as const) : ('new' as const),
+          existing_title: existing?.title ?? null,
+        }
+      }),
+    }))
+  },
+
+  confirmPassagesPdf(body: {
+    filename: string
+    passages: {
+      code: string
+      title: string
+      urdu_text: string
+      title_urdu?: string | null
+      title_en?: string | null
+      level?: string | null
+      grade?: number | null
+    }[]
+  }): Promise<PassageUploadResult> {
+    return Promise.resolve(
+      withState((state) => {
+        assertAdmin(ensureSession(state))
+        if (!body.passages.length) throw new ApiError(422, 'Select at least one passage to create')
+        const created: Passage[] = []
+        const skipped: { code: string; reason: string }[] = []
+        const seen = new Set<string>()
+        for (const entry of body.passages) {
+          const code = entry.code.trim().toUpperCase()
+          if (seen.has(code)) throw new ApiError(422, `Duplicate passage code ${code} in confirmation`)
+          seen.add(code)
+          if (state.passages.some((p) => p.code === code)) {
+            skipped.push({
+              code,
+              reason: 'already exists — left unchanged to keep printed-word tokens consistent',
+            })
+            continue
+          }
+          const urdu = entry.urdu_text.trim()
+          const row: Passage = {
+            id: `p_${uid()}`,
+            code,
+            title: entry.title.trim(),
+            title_urdu: entry.title_urdu ?? entry.title.trim(),
+            title_en: entry.title_en ?? null,
+            level: entry.level ?? null,
+            grade: entry.grade ?? null,
+            urdu_text: urdu,
+            created_at: nowIso(),
+            tokens: makeTokens(urdu),
+            recording_count: 0,
+          }
+          state.passages.push(row)
+          created.push(clone(row))
+        }
+        return {
+          filename: body.filename,
+          parsed_count: body.passages.length,
+          created,
+          skipped,
+        }
       }),
     )
   },
@@ -794,11 +991,11 @@ export const demoApi = {
         }
         const existing = currentTaskForUser(state, user.id)
         if (existing) throw new ApiError(409, 'You already have a task checked out.')
-        // Prefer tasks assigned to this annotator, then open pool tasks.
+        // Admin Assignments only — no open pool.
         const candidates = state.tasks.filter(
-          (t) => t.layer === layer && t.status === 'available' && taskVisibleToAnnotator(t, user.id),
+          (t) => t.layer === layer && t.status === 'available' && t.assigned_to_id === user.id,
         )
-        const next = candidates.find((t) => t.assigned_to_id === user.id) ?? candidates.find((t) => !t.assigned_to_id)
+        const next = candidates[0]
         if (!next) throw new ApiError(404, 'No tasks are available')
         next.status = 'in_progress'
         next.checked_out_at = nowIso()
@@ -833,6 +1030,59 @@ export const demoApi = {
     )
   },
 
+  myWork(): Promise<import('./types').MyWorkOut> {
+    return Promise.resolve().then(() =>
+      withState((state) => {
+        const user = ensureSession(state)
+        if (user.role !== 'annotator') throw new ApiError(403, 'Annotator access required')
+        const remainingTasks = state.tasks.filter(
+          (t) =>
+            t.assigned_to_id === user.id &&
+            (t.status === 'available' || t.status === 'in_progress'),
+        )
+        const submittedTasks = state.tasks
+          .filter((t) => t.status === 'submitted' && t.submitted_by_id === user.id)
+          .slice()
+          .sort((a, b) => (b.submitted_at ?? '').localeCompare(a.submitted_at ?? ''))
+        const rec = (id: string) => state.recordings.find((r) => r.id === id)
+        const toItem = (t: (typeof state.tasks)[0], summary?: string | null) => ({
+          id: t.id,
+          layer: t.layer,
+          status: t.status,
+          recording_id: t.recording_id,
+          source_ref: rec(t.recording_id)?.source_ref ?? '—',
+          passage_code: t.passage_code,
+          duration_seconds: t.duration_seconds,
+          submitted_at: t.submitted_at ?? null,
+          summary: summary ?? null,
+        })
+        const inProgress = remainingTasks.filter((t) => t.status === 'in_progress').length
+        const available = remainingTasks.filter((t) => t.status === 'available').length
+        return {
+          counts: {
+            remaining: available + inProgress,
+            in_progress: inProgress,
+            submitted: submittedTasks.length,
+            total: available + inProgress + submittedTasks.length,
+          },
+          remaining: remainingTasks.map((t) => toItem(t)),
+          submitted: submittedTasks.map((t) => {
+            const payload = (t.payload ?? {}) as Record<string, unknown>
+            let summary = '—'
+            if (t.layer === 'layer_1') {
+              const text = String(payload.transcript_urdu ?? '').trim()
+              summary = text ? (text.length > 80 ? `${text.slice(0, 80)}…` : text) : 'Empty transcript'
+            } else {
+              const words = (payload.words as { is_error?: boolean }[] | undefined) ?? []
+              summary = `${words.length} words · ${words.filter((w) => w.is_error).length} marked error`
+            }
+            return toItem(t, summary)
+          }),
+        }
+      }),
+    )
+  },
+
   assignableRecordings(): Promise<AssignableRecording[]> {
     return Promise.resolve().then(() =>
       withState((state) => {
@@ -853,6 +1103,7 @@ export const demoApi = {
               layer_2_status: l2?.status ?? null,
               layer_1_assigned_to: l1?.assigned_to_email ?? null,
               layer_2_assigned_to: l2?.assigned_to_email ?? null,
+              audio_url: `/api/audio/${r.id}`,
             }
           })
       }),
@@ -1010,6 +1261,87 @@ export const demoApi = {
     )
   },
 
+  submissionStats(): Promise<SubmissionStats> {
+    return Promise.resolve().then(() =>
+      withState((state) => {
+        const user = ensureSession(state)
+        assertAdmin(user)
+        const submitted = state.tasks.filter((t) => t.status === 'submitted')
+        const l1 = submitted.filter((t) => t.layer === 'layer_1')
+        const l2 = submitted.filter((t) => t.layer === 'layer_2')
+        const l1Rec = new Set(l1.map((t) => t.recording_id))
+        const l2Rec = new Set(l2.map((t) => t.recording_id))
+        const nonError = new Set(state.errorTags.filter((t) => t.countsAsError === false).map((t) => t.code))
+        const tagTotals: Record<string, number> = {}
+        const wrong: Record<string, { count: number; tags: Record<string, number>; taskIds: Set<string> }> = {}
+        let sub = 0
+        let omi = 0
+        let ins = 0
+        let other = 0
+        const wers: number[] = []
+        for (const task of l2) {
+          const m = layer2MetricsFromTask(state, task)
+          wers.push(m.word_error_rate)
+          sub += m.sub_count
+          omi += m.omi_count
+          ins += m.ins_count
+          other += m.other_error_count
+          const payload = (task.payload ?? {}) as {
+            words?: { word_index: number; is_error?: boolean; error_tag?: string | null }[]
+            insertions?: unknown[]
+          }
+          tagTotals.INS = (tagTotals.INS ?? 0) + (payload.insertions ?? []).length
+          const passage = state.passages.find((p) => p.code === task.passage_code)
+          const printed = new Map((passage?.tokens ?? []).map((t) => [t.word_index, t.printed_word]))
+          for (const w of payload.words ?? []) {
+            if (!w.is_error) continue
+            if (w.error_tag && nonError.has(w.error_tag)) continue
+            if (w.error_tag) tagTotals[w.error_tag] = (tagTotals[w.error_tag] ?? 0) + 1
+            const word = (printed.get(w.word_index) || '').trim() || `#${w.word_index}`
+            if (!wrong[word]) wrong[word] = { count: 0, tags: {}, taskIds: new Set() }
+            wrong[word].count += 1
+            wrong[word].taskIds.add(task.id)
+            if (w.error_tag) wrong[word].tags[w.error_tag] = (wrong[word].tags[w.error_tag] ?? 0) + 1
+          }
+        }
+        const rows = submitted.map((t) => toSubmissionRow(state, t))
+        return {
+          layer_1_count: l1.length,
+          layer_2_count: l2.length,
+          both_layers_count: [...l1Rec].filter((id) => l2Rec.has(id)).length,
+          mean_word_error_rate: wers.length
+            ? Math.round((wers.reduce((a, b) => a + b, 0) / wers.length) * 10000) / 10000
+            : null,
+          total_insertions: ins,
+          tag_counts: Object.entries(tagTotals)
+            .map(([code, count]) => ({ code, count }))
+            .sort((a, b) => b.count - a.count),
+          sub_count: sub,
+          omi_count: omi,
+          ins_count: ins,
+          other_error_count: other,
+          top_wrong_words: Object.entries(wrong)
+            .map(([word, info]) => {
+              const top = Object.entries(info.tags).sort((a, b) => b[1] - a[1])[0]
+              return {
+                word,
+                count: info.count,
+                top_tag: top ? top[0] : null,
+                task_ids: [...info.taskIds],
+              }
+            })
+            .sort((a, b) => b.count - a.count)
+            .slice(0, 20),
+          grades: [...new Set(rows.map((r) => r.grade).filter((g): g is number => g != null))].sort(
+            (a, b) => a - b,
+          ),
+          annotators: [...new Set(rows.map((r) => r.submitted_by_email))].sort(),
+          passage_codes: [...new Set(rows.map((r) => r.passage_code))].sort(),
+        }
+      }),
+    )
+  },
+
   getDraft(taskId: string): Promise<DraftOut | null> {
     return Promise.resolve(
       withState((state) => {
@@ -1069,7 +1401,6 @@ export const demoApi = {
         assertAdmin(user)
         const idx = state.errorTags.findIndex((t) => t.code === code)
         if (idx < 0) throw new ApiError(404, 'Option not found')
-        if (code === 'INS') throw new ApiError(409, 'INS cannot be removed (insertion slots use it)')
         state.errorTags.splice(idx, 1)
       }),
     )
@@ -1226,12 +1557,36 @@ export const demoApi = {
       }
       if (!audioUrl) audioUrl = DEMO_AUDIO_URL
 
-      let passage = state.passages.find((p) => p.code === sub.passage_code)
-      if (!passage) {
+      const titleNeedle = (sub.passage_title || '').trim().toLowerCase()
+      const levelNeedle = (sub.passage_level || '').trim().toLowerCase()
+      const matched =
+        state.passages.find((p) => p.code === sub.passage_code) ||
+        state.passages.find((p) => {
+          const labels = [p.title_en, p.title_urdu, p.title, p.code]
+            .filter(Boolean)
+            .map((s) => String(s).trim().toLowerCase())
+          if (!titleNeedle || !labels.includes(titleNeedle)) return false
+          if (!levelNeedle) return true
+          return (p.level || '').trim().toLowerCase() === levelNeedle
+        }) ||
+        state.passages.find((p) => {
+          const labels = [p.title_en, p.title_urdu, p.title, p.code]
+            .filter(Boolean)
+            .map((s) => String(s).trim().toLowerCase())
+          return Boolean(titleNeedle) && labels.includes(titleNeedle)
+        })
+      let passage: Passage
+      if (matched) {
+        passage = matched
+      } else {
         passage = {
           id: `p_${uid()}`,
           code: sub.passage_code,
           title: sub.passage_title,
+          title_urdu: sub.passage_title,
+          title_en: null,
+          level: sub.passage_level ?? null,
+          grade: null,
           urdu_text: sub.urdu_text,
           created_at: nowIso(),
           tokens: makeTokens(sub.urdu_text),

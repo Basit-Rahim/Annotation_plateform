@@ -16,6 +16,9 @@ dependencies = [
     "itsdangerous>=2.1",
     "mutagen>=1.47",
     "apscheduler>=3.10,<4.0",
+    "pypdf>=5.0,<7.0",
+    "pymupdf>=1.24,<2.0",
+    "python-multipart>=0.0.9",
 ]
 
 [project.optional-dependencies]
