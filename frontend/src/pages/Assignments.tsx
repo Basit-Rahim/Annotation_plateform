@@ -126,8 +126,9 @@ export function Assignments() {
       <h1>Assignments</h1>
       <p className="muted">
         Assign all recordings, a subset of passages, or specific audio files to an annotator. Choosing a passage
-        assigns every recording for that passage (for the selected layer). Annotators only receive tasks you assign
-        here — nothing is available from the open pool.
+        assigns every recording for that passage (for the selected layer). The same passage or recording can be
+        given to several annotators at once — assigning someone new does not replace people who already have it.
+        Annotators only receive tasks you assign here.
       </p>
       <Alert kind="error">{error}</Alert>
       <Alert kind="success">{success}</Alert>
@@ -224,8 +225,8 @@ export function Assignments() {
                     <th />
                     <th>File</th>
                     <th>Passage</th>
-                    <th>L1</th>
-                    <th>L2</th>
+                    <th>L1 assignees</th>
+                    <th>L2 assignees</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -241,8 +242,8 @@ export function Assignments() {
                       </td>
                       <td>{r.source_ref}</td>
                       <td>{r.passage_code}</td>
-                      <td>{r.layer_1_status ?? '—'}</td>
-                      <td>{r.layer_2_status ?? '—'}</td>
+                      <td className="muted small-text">{r.layer_1_assigned_to.join(', ') || '—'}</td>
+                      <td className="muted small-text">{r.layer_2_assigned_to.join(', ') || '—'}</td>
                     </tr>
                   ))}
                 </tbody>
@@ -286,8 +287,8 @@ export function Assignments() {
                   <td>{r.grade}</td>
                   <td>{r.layer_1_status ?? '—'}</td>
                   <td>{r.layer_2_status ?? '—'}</td>
-                  <td className="muted small-text">{r.layer_1_assigned_to ?? '—'}</td>
-                  <td className="muted small-text">{r.layer_2_assigned_to ?? '—'}</td>
+                  <td className="muted small-text">{r.layer_1_assigned_to.join(', ') || '—'}</td>
+                  <td className="muted small-text">{r.layer_2_assigned_to.join(', ') || '—'}</td>
                   <td>
                     {listeningId === r.id ? (
                       <div style={{ minWidth: '14rem' }}>

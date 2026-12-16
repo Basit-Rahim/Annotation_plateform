@@ -34,6 +34,17 @@ class Task(Base):
             unique=True,
             postgresql_where=text("status = 'checked_out'"),
         ),
+        # One active or submitted copy per annotator. Other annotators get their own rows.
+        Index(
+            "uq_tasks_active_assignee",
+            "recording_id",
+            "layer",
+            "assigned_to",
+            unique=True,
+            postgresql_where=text(
+                "assigned_to IS NOT NULL AND status IN ('available', 'checked_out', 'submitted')"
+            ),
+        ),
         Index("ix_tasks_pool", "layer", "status", "created_at"),
     )
 

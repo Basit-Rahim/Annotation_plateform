@@ -167,8 +167,8 @@ export interface AssignableRecording {
   withdrawn_at: string | null
   layer_1_status: string | null
   layer_2_status: string | null
-  layer_1_assigned_to: string | null
-  layer_2_assigned_to: string | null
+  layer_1_assigned_to: string[]
+  layer_2_assigned_to: string[]
   audio_url: string
 }
 

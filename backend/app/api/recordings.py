@@ -39,9 +39,14 @@ def list_recordings(db: Session = Depends(get_db), _: User = Depends(require_adm
     recordings = db.scalars(
         select(Recording).options(joinedload(Recording.passage)).order_by(Recording.ingested_at.desc())
     ).all()
+    # Several annotators can hold the same recording. Prefer the status that
+    # still needs attention: someone working, then still available, then done.
+    rank = {STATUS_CHECKED_OUT: 0, STATUS_AVAILABLE: 1, STATUS_SUBMITTED: 2}
     statuses: dict[uuid.UUID, dict[str, str]] = {}
     for rec_id, layer, task_status in db.execute(select(Task.recording_id, Task.layer, Task.status)):
-        statuses.setdefault(rec_id, {})[layer] = task_status
+        current = statuses.setdefault(rec_id, {}).get(layer)
+        if current is None or rank.get(task_status, 9) < rank.get(current, 9):
+            statuses[rec_id][layer] = task_status
     return [
         RecordingListItem(
             **RecordingOut.model_validate(r).model_dump(),

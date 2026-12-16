@@ -257,8 +257,8 @@ class AssignableRecording(BaseModel):
     withdrawn_at: datetime | None
     layer_1_status: str | None = None
     layer_2_status: str | None = None
-    layer_1_assigned_to: str | None = None
-    layer_2_assigned_to: str | None = None
+    layer_1_assigned_to: list[str] = []
+    layer_2_assigned_to: list[str] = []
     audio_url: str
 
 

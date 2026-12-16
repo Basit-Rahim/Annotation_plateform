@@ -445,10 +445,93 @@ function ensureSession(state: MockState): UserRow {
   return user
 }
 
+const STATUS_RANK: Record<string, number> = {
+  in_progress: 0,
+  checked_out: 0,
+  available: 1,
+  submitted: 2,
+  withdrawn: 3,
+}
+
+function tasksForLayer(state: MockState, recordingId: string, layer: Layer): MockTask[] {
+  return state.tasks.filter((t) => t.recording_id === recordingId && t.layer === layer && t.status !== 'withdrawn')
+}
+
+function bestStatus(tasks: MockTask[]): string | undefined {
+  let best: MockTask | undefined
+  for (const task of tasks) {
+    if (!best || (STATUS_RANK[task.status] ?? 9) < (STATUS_RANK[best.status] ?? 9)) best = task
+  }
+  return best?.status
+}
+
 function recordingTaskStatuses(state: MockState, recordingId: string): Partial<Record<Layer, string>> {
-  const layer1 = state.tasks.find((t) => t.recording_id === recordingId && t.layer === 'layer_1')
-  const layer2 = state.tasks.find((t) => t.recording_id === recordingId && t.layer === 'layer_2')
-  return { layer_1: layer1?.status, layer_2: layer2?.status }
+  return {
+    layer_1: bestStatus(tasksForLayer(state, recordingId, 'layer_1')),
+    layer_2: bestStatus(tasksForLayer(state, recordingId, 'layer_2')),
+  }
+}
+
+function assigneeEmails(state: MockState, recordingId: string, layer: Layer): string[] {
+  const emails: string[] = []
+  for (const task of tasksForLayer(state, recordingId, layer)) {
+    if (task.assigned_to_email && !emails.includes(task.assigned_to_email)) emails.push(task.assigned_to_email)
+  }
+  return emails.sort()
+}
+
+function layerStatusLabel(tasks: MockTask[]): string | null {
+  if (tasks.length === 0) return null
+  if (tasks.length === 1) return tasks[0].status
+  const counts = new Map<string, number>()
+  for (const task of tasks) counts.set(task.status, (counts.get(task.status) ?? 0) + 1)
+  return [...counts.entries()].map(([status, n]) => `${n} ${status.replace('_', ' ')}`).join(', ')
+}
+
+function scopeRecordingIds(state: MockState, body: AssignTasksIn): Set<string> {
+  if (body.scope === 'all') {
+    return new Set(state.recordings.filter((r) => !r.withdrawn_at).map((r) => r.id))
+  }
+  if (body.scope === 'passages') {
+    const codes = new Set((body.passage_codes ?? []).map((c) => c.toUpperCase()))
+    if (!codes.size) throw new ApiError(422, 'Select at least one passage')
+    return new Set(state.recordings.filter((r) => !r.withdrawn_at && codes.has(r.passage_code)).map((r) => r.id))
+  }
+  const ids = body.recording_ids ?? []
+  if (!ids.length) throw new ApiError(422, 'Select at least one recording')
+  return new Set(ids.filter((id) => state.recordings.some((r) => r.id === id && !r.withdrawn_at)))
+}
+
+function holdsTask(tasks: MockTask[], annotatorId: string): boolean {
+  return tasks.some(
+    (t) =>
+      t.assigned_to_id === annotatorId &&
+      (t.status === 'available' || t.status === 'in_progress' || t.status === 'submitted'),
+  )
+}
+
+function newAssignmentTask(state: MockState, recordingId: string, layer: Layer, annotator: UserRow): MockTask {
+  const rec = state.recordings.find((r) => r.id === recordingId)
+  const sibling = state.tasks.find((t) => t.recording_id === recordingId && t.layer === layer)
+  const passage = state.passages.find((p) => p.id === rec?.passage_id)
+  return {
+    id: `t_${uid()}`,
+    layer,
+    status: 'available',
+    checked_out_at: null,
+    lease_expires_at: null,
+    recording_id: recordingId,
+    passage_code: rec?.passage_code ?? sibling?.passage_code ?? '—',
+    duration_seconds: sibling?.duration_seconds ?? (rec?.duration_seconds != null ? Number(rec.duration_seconds) : null),
+    audio_url: sibling?.audio_url ?? `/api/audio/${recordingId}`,
+    tokens: layer === 'layer_2' ? clone(sibling?.tokens ?? passage?.tokens ?? null) : null,
+    payload: null,
+    submitted_by_id: null,
+    submitted_by_email: null,
+    submitted_at: null,
+    assigned_to_id: annotator.id,
+    assigned_to_email: annotator.email,
+  }
 }
 
 function passageWithUsage(state: MockState): Passage[] {
@@ -1091,18 +1174,18 @@ export const demoApi = {
         return state.recordings
           .filter((r) => !r.withdrawn_at)
           .map((r) => {
-            const l1 = state.tasks.find((t) => t.recording_id === r.id && t.layer === 'layer_1')
-            const l2 = state.tasks.find((t) => t.recording_id === r.id && t.layer === 'layer_2')
+            const l1 = tasksForLayer(state, r.id, 'layer_1')
+            const l2 = tasksForLayer(state, r.id, 'layer_2')
             return {
               id: r.id,
               source_ref: r.source_ref,
               passage_code: r.passage_code,
               grade: r.grade,
               withdrawn_at: r.withdrawn_at,
-              layer_1_status: l1?.status ?? null,
-              layer_2_status: l2?.status ?? null,
-              layer_1_assigned_to: l1?.assigned_to_email ?? null,
-              layer_2_assigned_to: l2?.assigned_to_email ?? null,
+              layer_1_status: layerStatusLabel(l1),
+              layer_2_status: layerStatusLabel(l2),
+              layer_1_assigned_to: assigneeEmails(state, r.id, 'layer_1'),
+              layer_2_assigned_to: assigneeEmails(state, r.id, 'layer_2'),
               audio_url: `/api/audio/${r.id}`,
             }
           })
@@ -1119,40 +1202,28 @@ export const demoApi = {
         if (!annotator) throw new ApiError(404, 'Annotator not found')
 
         const layers: Layer[] = body.layer === 'both' ? ['layer_1', 'layer_2'] : [body.layer]
-        let recordingIds: Set<string>
-        if (body.scope === 'all') {
-          recordingIds = new Set(state.recordings.filter((r) => !r.withdrawn_at).map((r) => r.id))
-        } else if (body.scope === 'passages') {
-          const codes = new Set((body.passage_codes ?? []).map((c) => c.toUpperCase()))
-          if (!codes.size) throw new ApiError(422, 'Select at least one passage')
-          recordingIds = new Set(
-            state.recordings.filter((r) => !r.withdrawn_at && codes.has(r.passage_code)).map((r) => r.id),
-          )
-        } else {
-          const ids = body.recording_ids ?? []
-          if (!ids.length) throw new ApiError(422, 'Select at least one recording')
-          recordingIds = new Set(ids)
-        }
-
+        const requested = body.scope === 'recordings' ? (body.recording_ids ?? []).length : 0
+        const recordingIds = scopeRecordingIds(state, body)
         let assigned = 0
-        let skipped = 0
-        for (const task of state.tasks) {
-          if (!recordingIds.has(task.recording_id) || !layers.includes(task.layer)) continue
-          if (task.status !== 'available' && task.status !== 'in_progress') {
-            skipped += 1
-            continue
+        let skipped = body.scope === 'recordings' ? (requested - recordingIds.size) * layers.length : 0
+
+        for (const recordingId of recordingIds) {
+          for (const layer of layers) {
+            const group = tasksForLayer(state, recordingId, layer)
+            const allowed = layer === 'layer_1' ? annotator.can_layer_1 : annotator.can_layer_2
+            if (!allowed || holdsTask(group, annotator.id)) {
+              skipped += 1
+              continue
+            }
+            const free = group.find((t) => !t.assigned_to_id && t.status === 'available')
+            if (free) {
+              free.assigned_to_id = annotator.id
+              free.assigned_to_email = annotator.email
+            } else {
+              state.tasks.push(newAssignmentTask(state, recordingId, layer, annotator))
+            }
+            assigned += 1
           }
-          if (task.layer === 'layer_1' && !annotator.can_layer_1) {
-            skipped += 1
-            continue
-          }
-          if (task.layer === 'layer_2' && !annotator.can_layer_2) {
-            skipped += 1
-            continue
-          }
-          task.assigned_to_id = annotator.id
-          task.assigned_to_email = annotator.email
-          assigned += 1
         }
         return { assigned, skipped }
       }),
@@ -1165,37 +1236,45 @@ export const demoApi = {
         const user = ensureSession(state)
         assertAdmin(user)
         const layers: Layer[] = body.layer === 'both' ? ['layer_1', 'layer_2'] : [body.layer]
-        let recordingIds: Set<string>
-        if (body.scope === 'all') {
-          recordingIds = new Set(state.recordings.filter((r) => !r.withdrawn_at).map((r) => r.id))
-        } else if (body.scope === 'passages') {
-          const codes = new Set((body.passage_codes ?? []).map((c) => c.toUpperCase()))
-          if (!codes.size) throw new ApiError(422, 'Select at least one passage')
-          recordingIds = new Set(
-            state.recordings.filter((r) => !r.withdrawn_at && codes.has(r.passage_code)).map((r) => r.id),
-          )
-        } else {
-          const ids = body.recording_ids ?? []
-          if (!ids.length) throw new ApiError(422, 'Select at least one recording')
-          recordingIds = new Set(ids)
-        }
-
+        const recordingIds = scopeRecordingIds(state, body)
         let assigned = 0
         let skipped = 0
-        for (const task of state.tasks) {
-          if (!recordingIds.has(task.recording_id) || !layers.includes(task.layer)) continue
-          if (!task.assigned_to_id) {
-            skipped += 1
-            continue
+        const dropIds = new Set<string>()
+
+        for (const recordingId of recordingIds) {
+          for (const layer of layers) {
+            const group = state.tasks.filter((t) => t.recording_id === recordingId && t.layer === layer)
+            const removable: MockTask[] = []
+            for (const task of group) {
+              if (task.assigned_to_id !== body.annotator_id) continue
+              if (task.status === 'withdrawn' || task.status === 'submitted') {
+                skipped += 1
+                continue
+              }
+              removable.push(task)
+            }
+            const stayers = group.filter((t) => !removable.includes(t) && t.status !== 'withdrawn')
+            removable.forEach((task, index) => {
+              const drop = stayers.length > 0 || index < removable.length - 1
+              delete state.drafts[task.id]
+              if (task.status === 'in_progress') {
+                task.status = 'available'
+                task.checked_out_at = null
+                task.lease_expires_at = null
+                for (const [userId, taskId] of Object.entries(state.currentTaskByUser)) {
+                  if (taskId === task.id) state.currentTaskByUser[userId] = null
+                }
+              }
+              if (drop) dropIds.add(task.id)
+              else {
+                task.assigned_to_id = null
+                task.assigned_to_email = null
+              }
+              assigned += 1
+            })
           }
-          if (body.annotator_id && task.assigned_to_id !== body.annotator_id) {
-            skipped += 1
-            continue
-          }
-          task.assigned_to_id = null
-          task.assigned_to_email = null
-          assigned += 1
         }
+        if (dropIds.size) state.tasks = state.tasks.filter((t) => !dropIds.has(t.id))
         return { assigned, skipped }
       }),
     )

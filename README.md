@@ -98,8 +98,8 @@ docker compose -f docker-compose.prod.yml exec -T postgres   pg_restore --clean 
    You can also create more (a code, a title, and the Urdu text); text is split into numbered words on whitespace.
 3. **Users**: create an annotator and tick Layer 1 and/or Layer 2 eligibility.
 4. Copy audio into `data/incoming/` (see below), open **Ingest audio**, click **Scan folder**, then **Ingest** a file and fill in its metadata.
-   The file moves to `data/audio/{recording_id}.{ext}`, and one Layer 1 task and one Layer 2 task enter the pool.
-5. Log out and log in as the annotator. Click **Take next Layer 1** or **Take next Layer 2**.
+   The file moves to `data/audio/{recording_id}.{ext}`. Open **Assignments** and give the recording, or its passage, to one or more annotators. The same passage or recording can be assigned to several people at once; each person gets their own copy.
+5. Log out and log in as an annotator. Click **Take next Layer 1** or **Take next Layer 2**.
 6. Back as admin, **Export** downloads all submitted annotations as JSON, with Urdu text normalised (Annex E.4).
 
 ### Seeding test audio
@@ -109,7 +109,8 @@ Copy a few short `.wav` or `.mp3` files into `data/incoming/`. `.m4a`, `.ogg`, `
 
 ## How annotation works
 
-- **Take next** assigns the oldest available task for that layer. Annotators can't browse or pick tasks.
+- **Take next** gives the annotator the oldest task assigned to them for that layer. Annotators can't browse or pick tasks.
+- The same passage or recording can be assigned to several annotators at the same time. Each person works their own copy, including while someone else still has it checked out. Assigning a new person does not remove anyone already assigned. Unassign removes only the selected annotator, and leaves submitted work in place.
 - Each annotator can hold one task at a time. The lease runs for 120 minutes (`LEASE_DURATION_MINUTES`) after the last edit,
   so it never runs out while someone is working. A background job returns expired leases to the pool every minute.
 - **Work in progress is always saved**, in both layers: to the browser on every change and to the server a moment later

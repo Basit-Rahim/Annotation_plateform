@@ -79,6 +79,9 @@ def test_skips_layer_already_submitted_by_user(db, make_user, make_recording):
     # this user has already transcribed.
     done = db.query(Task).filter_by(recording_id=rec.id, layer="layer_1").one()
     done.status, done.checked_out_by = "submitted", user.id
+    # The submitted row keeps this assignee. A new copy is offered only when
+    # assigned_to moves to the fresh task; checkout still refuses it.
+    done.assigned_to = None
     db.add(Task(recording_id=rec.id, layer="layer_1", assigned_to=user.id))
     db.commit()
     with pytest.raises(HTTPException) as exc:
