@@ -1,12 +1,14 @@
-import { useLayoutEffect, useRef, useState } from 'react'
+import { useState, type ChangeEvent, type CompositionEvent } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
 import { api, errorMessage, resolveAudioUrl } from '../api/client'
 import { marksComplete, marksPayload, type MarkKey, type Marks } from '../api/types'
 import { Alert } from '../components/Alert'
 import { TaskTopBar } from '../components/TaskTopBar'
+import { isComposing, useUrduCaret } from '../components/useUrduCaret'
 import { saveStateText, useTaskDraft } from '../components/useTaskDraft'
 import { useWorkspaceTask } from '../components/useWorkspaceTask'
 import { Waveform } from '../components/Waveform'
+import { canonicalizeUrdu, urduFieldProps } from '../urduKeyboard'
 
 const TOKENS = ['[unintelligible]', '[non-target speech]', '[code-switch]']
 const NO_MARKS: Marks = { first: null, last: null, boundary: null }
@@ -24,8 +26,7 @@ export function Layer1() {
   const [marks, setMarks] = useState<Marks>(NO_MARKS)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
-  const textareaRef = useRef<HTMLTextAreaElement>(null)
-  const pendingCaret = useRef<number | null>(null)
+  const urdu = useUrduCaret<HTMLTextAreaElement>(transcript)
 
   // Keyed on the id, not the task object: lease polling replaces the object
   // and must not re-restore a stale draft over what the annotator is typing.
@@ -33,7 +34,7 @@ export function Layer1() {
     task?.id,
     { transcript, marks },
     (saved) => {
-      setTranscript(saved.transcript ?? '')
+      setTranscript(canonicalizeUrdu(saved.transcript ?? ''))
       setMarks({ ...NO_MARKS, ...saved.marks })
     },
     !lost,
@@ -44,26 +45,33 @@ export function Layer1() {
   }
 
   function insertToken(token: string) {
-    const el = textareaRef.current
+    const el = urdu.ref.current
     if (!el) return
     const start = el.selectionStart ?? transcript.length
     const end = el.selectionEnd ?? start
     const before = transcript.slice(0, start)
     const after = transcript.slice(end)
     const insert = (before && !/\s$/.test(before) ? ' ' : '') + token + (after && !/^\s/.test(after) ? ' ' : '')
-    pendingCaret.current = start + insert.length
-    setTranscript(before + insert + after)
+    const raw = before + insert + after
+    const caret = start + insert.length
+    setTranscript(urdu.setCanonical(raw, { start: caret, end: caret, focus: true }))
   }
 
-  // Place the caret after an inserted token as soon as React commits the new
-  // value, before any further keystroke can land in the wrong position.
-  useLayoutEffect(() => {
-    const el = textareaRef.current
-    if (pendingCaret.current === null || !el) return
-    el.focus()
-    el.setSelectionRange(pendingCaret.current, pendingCaret.current)
-    pendingCaret.current = null
-  }, [transcript])
+  function onTranscriptChange(e: ChangeEvent<HTMLTextAreaElement>) {
+    if (isComposing(e.nativeEvent)) {
+      setTranscript(e.target.value)
+      return
+    }
+    const start = e.target.selectionStart ?? e.target.value.length
+    const end = e.target.selectionEnd ?? start
+    setTranscript(urdu.setCanonical(e.target.value, { start, end }, e.target))
+  }
+
+  function onTranscriptCompositionEnd(e: CompositionEvent<HTMLTextAreaElement>) {
+    const start = e.currentTarget.selectionStart ?? e.currentTarget.value.length
+    const end = e.currentTarget.selectionEnd ?? start
+    setTranscript(urdu.setCanonical(e.currentTarget.value, { start, end }, e.currentTarget))
+  }
 
   async function release() {
     if (!task || !window.confirm('Release this task? Your draft will be discarded.')) return
@@ -83,7 +91,7 @@ export function Layer1() {
     setBusy(true)
     setError(null)
     try {
-      await api.submit(task.id, 'layer_1', { transcript_urdu: transcript, ...marksPayload(marks) })
+      await api.submit(task.id, 'layer_1', { transcript_urdu: canonicalizeUrdu(transcript), ...marksPayload(marks) })
       draft.discard()
       navigate('/queue', { state: { flash: 'Layer 1 transcript submitted. Thank you!' } })
     } catch (err) {
@@ -125,25 +133,25 @@ export function Layer1() {
         </div>
       </div>
       <div className="panel">
-        <div className="row" style={{ marginBottom: '0.5rem' }}>
+        <div className="transcript-head">
           <strong>Transcript</strong>
           <span className="muted small-text">Type exactly what the child said, including mispronunciations.</span>
-          <div className="spacer" />
-          {TOKENS.map((t) => (
-            <button key={t} className="small" onClick={() => insertToken(t)}>
-              {t}
-            </button>
-          ))}
+          <div className="token-buttons">
+            {TOKENS.map((t) => (
+              <button key={t} type="button" onClick={() => insertToken(t)}>
+                {t}
+              </button>
+            ))}
+          </div>
         </div>
         <textarea
-          ref={textareaRef}
+          ref={urdu.ref}
           className="transcript"
-          dir="rtl"
-          lang="ur"
+          {...urduFieldProps}
           aria-label="Transcript"
           value={transcript}
-          onChange={(e) => setTranscript(e.target.value)}
-          spellCheck={false}
+          onChange={onTranscriptChange}
+          onCompositionEnd={onTranscriptCompositionEnd}
         />
         <div className="muted small-text">{saveStateText(draft.state)}</div>
       </div>

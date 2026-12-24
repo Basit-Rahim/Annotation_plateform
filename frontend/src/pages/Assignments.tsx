@@ -219,7 +219,7 @@ export function Assignments() {
             {recordings.length === 0 ? (
               <p className="muted">No recordings yet.</p>
             ) : (
-              <table className="data" style={{ marginTop: '0.75rem' }}>
+              <div className="scroll-x"><table className="data" style={{ marginTop: '0.75rem' }}>
                 <thead>
                   <tr>
                     <th />
@@ -247,7 +247,7 @@ export function Assignments() {
                     </tr>
                   ))}
                 </tbody>
-              </table>
+              </table></div>
             )}
           </div>
         )}
@@ -266,7 +266,7 @@ export function Assignments() {
         {recordings.length === 0 ? (
           <p className="muted">No active recordings yet. Import from Kobo or ingest audio first.</p>
         ) : (
-          <table className="data">
+          <div className="scroll-x"><table className="data">
             <thead>
               <tr>
                 <th>File</th>
@@ -312,7 +312,7 @@ export function Assignments() {
                 </tr>
               ))}
             </tbody>
-          </table>
+          </table></div>
         )}
       </div>
     </>

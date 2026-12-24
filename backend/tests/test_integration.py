@@ -116,7 +116,7 @@ def test_full_flow(drop_dir, storage_dir):
     assert r.status_code == 200
     assert "attachment" in r.headers["content-disposition"]
     data = json.loads(r.content.decode("utf-8"))
-    assert data["normalisation_version"] == "1.1.0"
+    assert data["normalisation_version"] == "1.2.0"
     assert data["schema_version"]
     [rec] = data["recordings"]
     [l2] = rec["annotations"]["layer_2"]
@@ -127,10 +127,12 @@ def test_full_flow(drop_dir, storage_dir):
     assert l2["insertions"] == [
         {
             "after_word_index": 2, "position_within_slot": 1, "error_tag": "INS",
-            "inserted_text_raw": "كا", "inserted_text_normalised": "کا",
+            # Phone/Arabic kaf is stored as Urdu kaf, so raw and normalised agree.
+            "inserted_text_raw": "کا", "inserted_text_normalised": "کا",
         }
     ]
     [l1] = rec["annotations"]["layer_1"]
+    assert l1["transcript_raw"] == "ایک لڑکا  کتاب [unintelligible] رہا تھا۔"
     assert l1["transcript_normalised"] == "ایک لڑکا کتاب [unintelligible] رہا تھا"
     tokens = data["passages"][0]["tokens"]
     assert tokens[2]["printed_word_normalised"] == "کتاب"

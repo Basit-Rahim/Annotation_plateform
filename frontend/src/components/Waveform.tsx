@@ -79,7 +79,7 @@ export const Waveform = forwardRef<WaveformHandle, Props>(function Waveform(
     const ws = WaveSurfer.create({
       container: containerRef.current,
       url,
-      height: 128,
+      height: window.matchMedia('(max-width: 960px)').matches ? 88 : 128,
       waveColor: '#9db4d6',
       progressColor: '#3d6db5',
       cursorColor: '#111827',

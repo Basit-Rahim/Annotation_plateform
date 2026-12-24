@@ -12,7 +12,7 @@ from app.services.normalisation import (
 
 
 def test_version_is_semver():
-    assert NORMALISATION_VERSION == "1.1.0"
+    assert NORMALISATION_VERSION == "1.2.0"
 
 
 # Rule 1: NFC

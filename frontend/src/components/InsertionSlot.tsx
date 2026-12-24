@@ -1,4 +1,6 @@
-import { useState } from 'react'
+import { useState, type ChangeEvent, type CompositionEvent } from 'react'
+import { isComposing, useUrduCaret } from './useUrduCaret'
+import { canonicalizeUrdu, urduFieldProps } from '../urduKeyboard'
 
 interface Props {
   afterWordIndex: number
@@ -13,13 +15,30 @@ interface Props {
 export function InsertionSlot({ afterWordIndex, words, onChange, colSpan = 1, inline = false }: Props) {
   const [open, setOpen] = useState(false)
   const [draft, setDraft] = useState('')
+  const urdu = useUrduCaret<HTMLInputElement>(draft)
 
   function add() {
-    const text = draft.trim()
+    const text = canonicalizeUrdu(draft).trim()
     if (!text) return
     onChange([...words, text])
     setDraft('')
     setOpen(false)
+  }
+
+  function onDraftChange(e: ChangeEvent<HTMLInputElement>) {
+    if (isComposing(e.nativeEvent)) {
+      setDraft(e.target.value)
+      return
+    }
+    const start = e.target.selectionStart ?? e.target.value.length
+    const end = e.target.selectionEnd ?? start
+    setDraft(urdu.setCanonical(e.target.value, { start, end }, e.target))
+  }
+
+  function onDraftCompositionEnd(e: CompositionEvent<HTMLInputElement>) {
+    const start = e.currentTarget.selectionStart ?? e.currentTarget.value.length
+    const end = e.currentTarget.selectionEnd ?? start
+    setDraft(urdu.setCanonical(e.currentTarget.value, { start, end }, e.currentTarget))
   }
 
   const label = afterWordIndex === 0 ? 'before word 1' : `after word ${afterWordIndex}`
@@ -41,13 +60,15 @@ export function InsertionSlot({ afterWordIndex, words, onChange, colSpan = 1, in
       {open ? (
         <>
           <input
+            ref={urdu.ref}
             className="urdu"
-            dir="rtl"
+            {...urduFieldProps}
             autoFocus
             value={draft}
             placeholder="لفظ"
             aria-label={`Inserted word ${label}`}
-            onChange={(e) => setDraft(e.target.value)}
+            onChange={onDraftChange}
+            onCompositionEnd={onDraftCompositionEnd}
             onKeyDown={(e) => {
               if (e.key === 'Enter') add()
               if (e.key === 'Escape') setOpen(false)

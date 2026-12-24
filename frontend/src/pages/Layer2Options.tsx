@@ -122,7 +122,7 @@ export function Layer2Options() {
       {tags.length === 0 ? (
         <p className="muted">No options configured.</p>
       ) : (
-        <table className="data">
+        <div className="scroll-x"><table className="data">
           <thead>
             <tr>
               <th>Code</th>
@@ -152,7 +152,7 @@ export function Layer2Options() {
               </tr>
             ))}
           </tbody>
-        </table>
+        </table></div>
       )}
     </>
   )

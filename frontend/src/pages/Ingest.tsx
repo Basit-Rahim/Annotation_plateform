@@ -173,7 +173,7 @@ export function Ingest() {
           {files.length === 0 ? (
             <p className="muted">No new audio files in the drop folder.</p>
           ) : (
-            <table className="data">
+            <div className="scroll-x"><table className="data">
               <thead>
                 <tr>
                   <th>File</th>
@@ -196,7 +196,7 @@ export function Ingest() {
                   </tr>
                 ))}
               </tbody>
-            </table>
+            </table></div>
           )}
         </div>
       )}

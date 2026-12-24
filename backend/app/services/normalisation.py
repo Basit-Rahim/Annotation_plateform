@@ -7,7 +7,9 @@ below changes, since exported data records the version it was produced with.
 import re
 import unicodedata
 
-NORMALISATION_VERSION = "1.1.0"  # 1.1.0: rule 10 extended to 0-9999 (years)
+from app.services.urdu_keyboard import canonicalize_urdu
+
+NORMALISATION_VERSION = "1.2.0"  # 1.2.0: fold phone/Arabic keyboard code points first
 
 # Rule 2
 _ZERO_WIDTH = str.maketrans("", "", "‌‍")
@@ -118,6 +120,9 @@ def _number_to_words(match: re.Match[str]) -> str:
 
 
 def normalise(text: str) -> str:
+    # Phone keyboards and desktop Urdu keyboards must already agree here,
+    # so later rules never see two encodings of the same letter.
+    text = canonicalize_urdu(text)
     text = unicodedata.normalize("NFC", text)  # 1
     text = text.translate(_ZERO_WIDTH)  # 2
     text = _collapse_ws(text)  # 3

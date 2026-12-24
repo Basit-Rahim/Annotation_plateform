@@ -420,7 +420,7 @@ export function Passages() {
 
       <h2>Existing passages</h2>
       {passages.length === 0 && <p className="muted">No passages yet.</p>}
-      <table className="data">
+      <div className="scroll-x"><table className="data">
         <tbody>
           {passages.map((p) => (
             <tr key={p.id}>
@@ -523,7 +523,7 @@ export function Passages() {
             </tr>
           ))}
         </tbody>
-      </table>
+      </table></div>
     </>
   )
 }

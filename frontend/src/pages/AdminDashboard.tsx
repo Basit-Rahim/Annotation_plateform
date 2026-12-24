@@ -88,7 +88,7 @@ export function AdminDashboard() {
       {recordings.length === 0 ? (
         <p className="muted">No recordings yet. Drop audio into the incoming folder and use Ingest audio.</p>
       ) : (
-        <table className="data">
+        <div className="scroll-x"><table className="data">
           <thead>
             <tr>
               <th>File</th>
@@ -126,7 +126,7 @@ export function AdminDashboard() {
               </tr>
             ))}
           </tbody>
-        </table>
+        </table></div>
       )}
     </>
   )

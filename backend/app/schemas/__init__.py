@@ -5,6 +5,8 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
+from app.services.urdu_keyboard import canonicalize_urdu
+
 
 Layer = Literal["layer_1", "layer_2"]
 NoiseLevel = Literal["quiet", "moderate", "noisy"]
@@ -294,6 +296,12 @@ class MarksIn(BaseModel):
 class Layer1Submit(MarksIn):
     transcript_urdu: str
 
+    @field_validator("transcript_urdu", mode="before")
+    @classmethod
+    def _urdu_keyboard(cls, v: object) -> object:
+        # A phone and a desktop typing the same words must store one string.
+        return canonicalize_urdu(v) if isinstance(v, str) else v
+
 
 class WordJudgement(BaseModel):
     word_index: int = Field(ge=1)
@@ -315,6 +323,11 @@ class InsertionIn(BaseModel):
     after_word_index: int = Field(ge=0)
     inserted_text: str = Field(min_length=1)
     position_within_slot: int = Field(ge=1)
+
+    @field_validator("inserted_text", mode="before")
+    @classmethod
+    def _urdu_keyboard(cls, v: object) -> object:
+        return canonicalize_urdu(v) if isinstance(v, str) else v
 
 
 class Layer2Submit(MarksIn):

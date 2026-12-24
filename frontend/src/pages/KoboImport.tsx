@@ -428,7 +428,7 @@ export function KoboImport() {
       {visible.length === 0 ? (
         <p className="muted">No submissions yet. Configure Kobo and sync, or switch to mock feed.</p>
       ) : (
-        <table className="data">
+        <div className="scroll-x"><table className="data">
           <thead>
             <tr>
               <th>
@@ -507,7 +507,7 @@ export function KoboImport() {
               </tr>
             ))}
           </tbody>
-        </table>
+        </table></div>
       )}
     </>
   )

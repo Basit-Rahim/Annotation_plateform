@@ -15,6 +15,7 @@ import { TaskTopBar } from '../components/TaskTopBar'
 import { useTaskDraft } from '../components/useTaskDraft'
 import { useWorkspaceTask } from '../components/useWorkspaceTask'
 import { Waveform, type WaveformHandle } from '../components/Waveform'
+import { canonicalizeUrdu } from '../urduKeyboard'
 
 const NO_MARKS: Marks = { first: null, last: null, boundary: null }
 
@@ -55,7 +56,11 @@ export function Layer2() {
     (saved) => {
       setMarks({ ...NO_MARKS, ...saved.marks })
       setJudgements(saved.judgements ?? {})
-      setInsertions(saved.insertions ?? {})
+      const folded: Record<number, string[]> = {}
+      for (const [slot, words] of Object.entries(saved.insertions ?? {})) {
+        folded[Number(slot)] = words.map((word) => canonicalizeUrdu(word))
+      }
+      setInsertions(folded)
       setRecited(Boolean(saved.recited))
       setSpeechDifficulty(Boolean(saved.speechDifficulty))
     },
@@ -136,7 +141,11 @@ export function Layer2() {
         }
       }),
       insertions: Object.entries(insertions).flatMap(([slot, words]) =>
-        words.map((w, i) => ({ after_word_index: Number(slot), inserted_text: w, position_within_slot: i + 1 })),
+        words.map((w, i) => ({
+          after_word_index: Number(slot),
+          inserted_text: canonicalizeUrdu(w),
+          position_within_slot: i + 1,
+        })),
       ),
       recited,
       speech_difficulty: speechDifficulty,

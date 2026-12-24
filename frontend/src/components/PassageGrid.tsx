@@ -129,7 +129,7 @@ export function PassageGrid({ tokens, tags, judgements, insertions, onJudgements
                     <span className="pw-core">{core}</span>
                     {trail ? <span className="pw-punct">{trail}</span> : null}
                   </td>
-                  <td>
+                  <td className="tag-cell">
                     <select
                       className="row-tag-dropdown"
                       aria-label={`Error tag for word ${t.word_index}`}

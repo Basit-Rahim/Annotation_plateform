@@ -84,7 +84,7 @@ export function Users() {
         </div>
       </form>
 
-      <table className="data">
+      <div className="scroll-x"><table className="data">
         <thead>
           <tr>
             <th>Email</th>
@@ -122,7 +122,7 @@ export function Users() {
             )
           })}
         </tbody>
-      </table>
+      </table></div>
     </>
   )
 }

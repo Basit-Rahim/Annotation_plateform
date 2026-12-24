@@ -74,29 +74,51 @@ export function AnnotatorQueue() {
       {counts && (
         <div className="panel" style={{ marginBottom: '1rem' }}>
           <h2 style={{ marginTop: 0 }}>Your progress</h2>
-          <p style={{ marginBottom: 0, fontSize: '1.1rem' }}>
-            <strong>{counts.remaining}</strong> left
-            {' · '}
-            <strong>{counts.in_progress}</strong> in progress
-            {' · '}
-            <strong>{counts.submitted}</strong> submitted
-            {' · '}
-            <span className="muted">{counts.total} total assigned/done</span>
-          </p>
+          <div className="stat-row">
+            <div>
+              <b>{counts.remaining}</b>
+              <span>left</span>
+            </div>
+            <div>
+              <b>{counts.in_progress}</b>
+              <span>in progress</span>
+            </div>
+            <div>
+              <b>{counts.submitted}</b>
+              <span>submitted</span>
+            </div>
+            <div>
+              <b>{counts.total}</b>
+              <span>assigned</span>
+            </div>
+          </div>
         </div>
       )}
 
       {current ? (
         <div className="panel">
           <h2 style={{ marginTop: 0 }}>Your current task</h2>
-          <p>
-            {LAYER_LABEL[current.layer]} · passage <b>{current.passage_code}</b> · task{' '}
-            <code title={current.id}>{current.id.slice(0, 8)}</code>
-          </p>
+          <dl className="fact-list">
+            <div>
+              <dt>Layer</dt>
+              <dd>{LAYER_LABEL[current.layer]}</dd>
+            </div>
+            <div>
+              <dt>Passage</dt>
+              <dd>{current.passage_code}</dd>
+            </div>
+            <div>
+              <dt>Task</dt>
+              <dd>
+                <code title={current.id}>{current.id.slice(0, 8)}</code>
+              </dd>
+            </div>
+          </dl>
           <p className="muted small-text">
-            Checked out {current.checked_out_at && new Date(current.checked_out_at).toLocaleString()} · lease expires{' '}
-            {current.lease_expires_at && new Date(current.lease_expires_at).toLocaleTimeString()}. Finish it (submit or
-            release) before taking another.
+            Checked out {current.checked_out_at && new Date(current.checked_out_at).toLocaleString()}
+            <br />
+            Lease expires {current.lease_expires_at && new Date(current.lease_expires_at).toLocaleTimeString()}. Finish
+            this task before taking another.
           </p>
           <button className="primary big" onClick={() => navigate(workspacePath(current))}>
             Open
@@ -105,7 +127,7 @@ export function AnnotatorQueue() {
       ) : (
         <div className="panel">
           <p>You have no task checked out. Take the next available recording assigned to you:</p>
-          <div className="row">
+          <div className="row queue-actions">
             <button className="primary big" disabled={busy || !user?.can_layer_1} onClick={() => takeNext('layer_1')}>
               Take next Layer 1
             </button>
@@ -124,58 +146,92 @@ export function AnnotatorQueue() {
       {remaining.length === 0 ? (
         <p className="muted">No remaining recordings assigned to you.</p>
       ) : (
-        <table className="data">
-          <thead>
-            <tr>
-              <th>Status</th>
-              <th>Layer</th>
-              <th>Passage</th>
-              <th>Recording</th>
-              <th>Duration</th>
-            </tr>
-          </thead>
-          <tbody>
-            {remaining.map((t) => (
-              <tr key={t.id}>
-                <td>{t.status === 'checked_out' || t.status === 'in_progress' ? 'In progress' : 'Left'}</td>
-                <td>{LAYER_LABEL[t.layer]}</td>
-                <td>{t.passage_code}</td>
-                <td title={t.recording_id}>{t.source_ref}</td>
-                <td>{t.duration_seconds != null ? `${t.duration_seconds.toFixed(1)}s` : '—'}</td>
+        <div className="scroll-x">
+          <table className="data stack">
+            <thead>
+              <tr>
+                <th>Status</th>
+                <th>Layer</th>
+                <th>Passage</th>
+                <th>Recording</th>
+                <th>Duration</th>
               </tr>
-            ))}
-          </tbody>
-        </table>
+            </thead>
+            <tbody>
+              {remaining.map((t) => (
+                <tr key={t.id}>
+                  <td>
+                    <span className="cell-label">Status</span>
+                    <span>{t.status === 'checked_out' || t.status === 'in_progress' ? 'In progress' : 'Left'}</span>
+                  </td>
+                  <td>
+                    <span className="cell-label">Layer</span>
+                    <span>{LAYER_LABEL[t.layer]}</span>
+                  </td>
+                  <td>
+                    <span className="cell-label">Passage</span>
+                    <span>{t.passage_code}</span>
+                  </td>
+                  <td>
+                    <span className="cell-label">Recording</span>
+                    <span title={t.recording_id}>{t.source_ref}</span>
+                  </td>
+                  <td>
+                    <span className="cell-label">Duration</span>
+                    <span>{t.duration_seconds != null ? `${t.duration_seconds.toFixed(1)}s` : '—'}</span>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
       )}
 
       <h2 style={{ marginTop: '1.5rem' }}>Submitted ({submitted.length})</h2>
       {submitted.length === 0 ? (
         <p className="muted">You have not submitted any recordings yet.</p>
       ) : (
-        <table className="data">
-          <thead>
-            <tr>
-              <th>Submitted</th>
-              <th>Layer</th>
-              <th>Passage</th>
-              <th>Recording</th>
-              <th>What you submitted</th>
-            </tr>
-          </thead>
-          <tbody>
-            {submitted.map((t) => (
-              <tr key={t.id}>
-                <td>{t.submitted_at ? new Date(t.submitted_at).toLocaleString() : '—'}</td>
-                <td>{LAYER_LABEL[t.layer]}</td>
-                <td>{t.passage_code}</td>
-                <td title={t.recording_id}>{t.source_ref}</td>
-                <td className={t.layer === 'layer_1' ? 'urdu' : undefined} dir={t.layer === 'layer_1' ? 'rtl' : undefined}>
-                  {t.summary ?? '—'}
-                </td>
+        <div className="scroll-x">
+          <table className="data stack">
+            <thead>
+              <tr>
+                <th>Submitted</th>
+                <th>Layer</th>
+                <th>Passage</th>
+                <th>Recording</th>
+                <th>What you submitted</th>
               </tr>
-            ))}
-          </tbody>
-        </table>
+            </thead>
+            <tbody>
+              {submitted.map((t) => (
+                <tr key={t.id}>
+                  <td>
+                    <span className="cell-label">Submitted</span>
+                    <span>{t.submitted_at ? new Date(t.submitted_at).toLocaleString() : '—'}</span>
+                  </td>
+                  <td>
+                    <span className="cell-label">Layer</span>
+                    <span>{LAYER_LABEL[t.layer]}</span>
+                  </td>
+                  <td>
+                    <span className="cell-label">Passage</span>
+                    <span>{t.passage_code}</span>
+                  </td>
+                  <td>
+                    <span className="cell-label">Recording</span>
+                    <span title={t.recording_id}>{t.source_ref}</span>
+                  </td>
+                  <td className="stack-block">
+                    <span className="cell-label">Submitted text</span>
+                    <span className={t.layer === 'layer_1' ? 'urdu' : undefined} dir={t.layer === 'layer_1' ? 'rtl' : undefined}>
+                      {t.summary ?? '—'}
+                    </span>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
       )}
     </>
   )

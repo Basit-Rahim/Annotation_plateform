@@ -404,7 +404,7 @@ export function Submissions() {
             {stats.top_wrong_words.length === 0 ? (
               <p className="muted">No Layer 2 errors yet.</p>
             ) : (
-              <table className="data compact">
+              <div className="scroll-x"><table className="data compact">
                 <thead>
                   <tr>
                     <th style={{ textAlign: 'right' }}>Word</th>
@@ -430,7 +430,7 @@ export function Submissions() {
                     </tr>
                   ))}
                 </tbody>
-              </table>
+              </table></div>
             )}
             {wrongWordFilter && (
               <button type="button" className="small" style={{ marginTop: '0.5rem' }} onClick={() => setWrongWordFilter(null)}>
@@ -491,7 +491,7 @@ export function Submissions() {
           No submissions match these filters. When annotators submit Layer 1 or Layer 2 work, it will appear here.
         </p>
       ) : visible.length === 0 ? null : (
-        <table className="data">
+        <div className="scroll-x"><table className="data">
           <thead>
             <tr>
               <th>Submitted</th>
@@ -538,7 +538,7 @@ export function Submissions() {
               </tr>
             ))}
           </tbody>
-        </table>
+        </table></div>
       )}
 
       {selected && (
