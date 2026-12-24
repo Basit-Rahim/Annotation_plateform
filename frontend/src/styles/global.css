@@ -348,3 +348,12 @@ tr.row-selected { background: var(--accent-soft); }
   box-shadow: 0 -6px 16px rgba(16, 24, 40, 0.08);
 }
 .assign-sticky .assign-actions { margin-top: 0; }
+
+/* Update requests: annotators edit submitted work, admins review the diff */
+.topbar .edit-note { min-width: 16rem; }
+.diff-text { line-height: 2.2; margin-bottom: 0.25rem; }
+.diff-add { background: var(--ok-soft); color: var(--ok); border-radius: 3px; padding: 0 0.15rem; }
+.diff-del { background: var(--err-soft); color: var(--err); text-decoration: line-through; border-radius: 3px; padding: 0 0.15rem; }
+tr.diff-changed td { background: var(--warn-soft); }
+.review-note { width: 100%; min-height: 4rem; box-sizing: border-box; }
+.nav-count { display: inline-block; margin-left: 0.4rem; min-width: 1.2rem; padding: 0 0.35rem; border-radius: 999px; background: var(--err); color: #fff; font-size: 0.75rem; text-align: center; line-height: 1.2rem; }

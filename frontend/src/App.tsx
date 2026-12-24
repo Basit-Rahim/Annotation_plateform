@@ -14,6 +14,7 @@ import { Layer2Options } from './pages/Layer2Options'
 import { Login } from './pages/Login'
 import { Passages } from './pages/Passages'
 import { Submissions } from './pages/Submissions'
+import { UpdateRequests } from './pages/UpdateRequests'
 import { Users } from './pages/Users'
 
 function Home() {
@@ -40,6 +41,7 @@ export function App() {
         <Route path="/admin/users" element={<Users />} />
         <Route path="/admin/assignments" element={<Assignments />} />
         <Route path="/admin/submissions" element={<Submissions />} />
+        <Route path="/admin/update-requests" element={<UpdateRequests />} />
         <Route path="/admin/layer-2-options" element={<Layer2Options />} />
         <Route path="/admin/export" element={<Export />} />
       </Route>
@@ -53,6 +55,8 @@ export function App() {
         <Route path="/queue" element={<AnnotatorQueue />} />
         <Route path="/annotate/layer-1/:taskId" element={<Layer1 />} />
         <Route path="/annotate/layer-2/:taskId" element={<Layer2 />} />
+        <Route path="/annotate/layer-1/:taskId/edit" element={<Layer1 edit />} />
+        <Route path="/annotate/layer-2/:taskId/edit" element={<Layer2 edit />} />
       </Route>
       <Route path="*" element={<Home />} />
     </Routes>

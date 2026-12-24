@@ -4,6 +4,7 @@ import type {
   AssignTasksResult,
   DraftOut,
   DraftSaved,
+  EditableTask,
   ErrorTag,
   KoboConfig,
   KoboImportResult,
@@ -22,6 +23,10 @@ import type {
   SubmissionRow,
   SubmissionStats,
   Task,
+  UpdateRequest,
+  UpdateRequestDetail,
+  UpdateRequestRow,
+  UpdateRequestStatus,
   UserRow,
 } from './types'
 import { demoApi, downloadDemoExport } from './mockBackend'
@@ -81,6 +86,10 @@ async function postForm<T>(path: string, form: FormData): Promise<T> {
   const data = await res.json().catch(() => null)
   if (!res.ok) throw new ApiError(res.status, detailMessage(data, res.statusText))
   return data as T
+}
+
+function notInDemo<T>(): Promise<T> {
+  return Promise.reject(new ApiError(501, 'Update requests are not available in demo mode'))
 }
 
 export const api = {
@@ -172,6 +181,28 @@ export const api = {
     USE_DEMO_BACKEND ? demoApi.koboSaveCredentials(creds) : post<KoboConfig>('/api/admin/kobo/credentials', creds),
   koboSetMode: (mode: KoboMode) =>
     USE_DEMO_BACKEND ? demoApi.koboSetMode(mode) : post<KoboConfig>('/api/admin/kobo/mode', { mode }),
+  // Update requests: not simulated by the demo backend.
+  openForEdit: (taskId: string) =>
+    USE_DEMO_BACKEND ? notInDemo<EditableTask>() : get<EditableTask>(`/api/tasks/${taskId}/edit`),
+  sendUpdateRequest: (taskId: string, payload: unknown, note: string | null) =>
+    USE_DEMO_BACKEND
+      ? notInDemo<UpdateRequest>()
+      : put<UpdateRequest>(`/api/tasks/${taskId}/update-request`, { payload, note }),
+  withdrawUpdateRequest: (taskId: string) =>
+    USE_DEMO_BACKEND ? notInDemo<void>() : del(`/api/tasks/${taskId}/update-request`),
+  updateRequests: (status: Exclude<UpdateRequestStatus, 'withdrawn'> | 'all' = 'pending') =>
+    USE_DEMO_BACKEND ? Promise.resolve([]) : get<UpdateRequestRow[]>(`/api/admin/update-requests?status=${status}`),
+  pendingUpdateRequestCount: () =>
+    USE_DEMO_BACKEND
+      ? Promise.resolve({ pending: 0 })
+      : get<{ pending: number }>('/api/admin/update-requests/pending-count'),
+  getUpdateRequest: (id: string) =>
+    USE_DEMO_BACKEND ? notInDemo<UpdateRequestDetail>() : get<UpdateRequestDetail>(`/api/admin/update-requests/${id}`),
+  approveUpdateRequest: (id: string, note: string | null) =>
+    USE_DEMO_BACKEND ? notInDemo<UpdateRequest>() : post<UpdateRequest>(`/api/admin/update-requests/${id}/approve`, { note }),
+  rejectUpdateRequest: (id: string, note: string | null) =>
+    USE_DEMO_BACKEND ? notInDemo<UpdateRequest>() : post<UpdateRequest>(`/api/admin/update-requests/${id}/reject`, { note }),
+
   koboTestConnection: () =>
     USE_DEMO_BACKEND ? demoApi.koboTestConnection() : post<{ ok: true; count: number }>('/api/admin/kobo/test'),
 }

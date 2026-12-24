@@ -8,12 +8,13 @@ const POLL_MS = 20_000
  * Load the annotator's checkout for a workspace and keep polling so the page
  * notices when the task is withdrawn by an admin or the lease expires.
  */
-export function useWorkspaceTask(taskId: string | undefined, layer: Layer) {
+export function useWorkspaceTask(taskId: string | undefined, layer: Layer, enabled = true) {
   const [task, setTask] = useState<Task | null>(null)
-  const [loading, setLoading] = useState(true)
+  const [loading, setLoading] = useState(enabled)
   const [lost, setLost] = useState<string | null>(null)
 
   useEffect(() => {
+    if (!enabled) return
     let cancelled = false
 
     async function check(initial: boolean) {
@@ -44,7 +45,7 @@ export function useWorkspaceTask(taskId: string | undefined, layer: Layer) {
       cancelled = true
       window.clearInterval(timer)
     }
-  }, [taskId, layer])
+  }, [taskId, layer, enabled])
 
   return { task, setTask, loading, lost }
 }

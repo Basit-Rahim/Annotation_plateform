@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from 'react'
 import { useLocation, useNavigate } from 'react-router-dom'
 import { api, ApiError, errorMessage } from '../api/client'
-import type { Layer, MyWorkOut, Task } from '../api/types'
+import type { Layer, MyWorkItem, MyWorkOut, Task, UpdateRequestStatus } from '../api/types'
 import { Alert } from '../components/Alert'
 import { useAuth } from '../components/AuthProvider'
 
@@ -9,6 +9,23 @@ const LAYER_LABEL: Record<Layer, string> = { layer_1: 'Layer 1', layer_2: 'Layer
 
 export function workspacePath(task: Task): string {
   return `/annotate/${task.layer === 'layer_1' ? 'layer-1' : 'layer-2'}/${task.id}`
+}
+
+export function editPath(item: MyWorkItem): string {
+  return `/annotate/${item.layer === 'layer_1' ? 'layer-1' : 'layer-2'}/${item.id}/edit`
+}
+
+const REQUEST_LABEL: Record<UpdateRequestStatus, string> = {
+  pending: 'Update waiting for admin',
+  approved: 'Update approved',
+  rejected: 'Update rejected',
+  withdrawn: '',
+}
+const REQUEST_BADGE: Record<UpdateRequestStatus, string> = {
+  pending: 'checked_out',
+  approved: 'submitted',
+  rejected: 'withdrawn',
+  withdrawn: '',
 }
 
 export function AnnotatorQueue() {
@@ -160,6 +177,7 @@ export function AnnotatorQueue() {
               <th>Passage</th>
               <th>Recording</th>
               <th>What you submitted</th>
+              <th>Changes</th>
             </tr>
           </thead>
           <tbody>
@@ -171,6 +189,24 @@ export function AnnotatorQueue() {
                 <td title={t.recording_id}>{t.source_ref}</td>
                 <td className={t.layer === 'layer_1' ? 'urdu' : undefined} dir={t.layer === 'layer_1' ? 'rtl' : undefined}>
                   {t.summary ?? '—'}
+                </td>
+                <td>
+                  <div className="row" style={{ flexWrap: 'nowrap' }}>
+                    {t.update_request_status && REQUEST_LABEL[t.update_request_status] && (
+                      <span
+                        className={`badge ${REQUEST_BADGE[t.update_request_status]}`}
+                        title={t.update_request_review_note ?? undefined}
+                      >
+                        {REQUEST_LABEL[t.update_request_status]}
+                      </span>
+                    )}
+                    <button className="small" onClick={() => navigate(editPath(t))}>
+                      {t.update_request_status === 'pending' ? 'Edit request' : 'Edit'}
+                    </button>
+                  </div>
+                  {t.update_request_status === 'rejected' && t.update_request_review_note && (
+                    <div className="muted small-text">Admin: {t.update_request_review_note}</div>
+                  )}
                 </td>
               </tr>
             ))}
