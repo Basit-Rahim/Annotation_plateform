@@ -10,6 +10,7 @@ from app.models.error_tag import ErrorTag
 from app.models.passage import Passage, PassageToken
 from app.models.recording import Recording
 from app.models.task import Task
+from app.models.update_request import AnnotationUpdateRequest
 from app.models.user import User
 
 __all__ = [
@@ -17,6 +18,7 @@ __all__ = [
     "AnnotationLayer2",
     "AnnotationLayer2Insertion",
     "AnnotationLayer2Word",
+    "AnnotationUpdateRequest",
     "AuditLog",
     "ErrorTag",
     "Passage",

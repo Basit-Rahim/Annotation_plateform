@@ -20,7 +20,7 @@ from app.schemas import (
     TokenOut,
 )
 from pydantic import BaseModel
-from app.services import checkout, drafts
+from app.services import checkout, drafts, update_requests
 from sqlalchemy.orm import selectinload
 from app.services.passage_lines import line_indices_for_text
 from app.services.tokenize import split_punct
@@ -181,8 +181,10 @@ def my_work(db: Session = Depends(get_db), user: User = Depends(require_annotato
             )
         )
 
+    latest_requests = update_requests.latest_for(db, [t.id for t in submitted_tasks])
     submitted_items: list[MyWorkItem] = []
     for t in submitted_tasks:
+        req = latest_requests.get(t.id)
         summary = None
         if t.layer == LAYER_1:
             a1 = db.scalar(select(AnnotationLayer1).where(AnnotationLayer1.task_id == t.id))
@@ -205,6 +207,8 @@ def my_work(db: Session = Depends(get_db), user: User = Depends(require_annotato
                 duration_seconds=_duration(db, t.recording_id),
                 submitted_at=t.submitted_at,
                 summary=summary,
+                update_request_status=req.status if req else None,
+                update_request_review_note=req.review_note if req else None,
             )
         )
 
