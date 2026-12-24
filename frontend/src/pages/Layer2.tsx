@@ -6,13 +6,16 @@ import {
   marksComplete,
   marksPayload,
   type ErrorTag,
+  type Layer2Payload,
   type MarkKey,
   type Marks,
 } from '../api/types'
 import { Alert } from '../components/Alert'
+import { EditTopBar } from '../components/EditTopBar'
 import { DEFAULT_OK, PassageGrid, type Judgement } from '../components/PassageGrid'
 import { TaskTopBar } from '../components/TaskTopBar'
 import { useTaskDraft } from '../components/useTaskDraft'
+import { useEditTask } from '../components/useEditTask'
 import { useWorkspaceTask } from '../components/useWorkspaceTask'
 import { Waveform, type WaveformHandle } from '../components/Waveform'
 import { canonicalizeUrdu } from '../urduKeyboard'
@@ -27,11 +30,27 @@ interface Draft {
   speechDifficulty: boolean
 }
 
+/** Workspace state from a submit-shaped payload (a submission or an update request). */
+function fromPayload(p: Layer2Payload) {
+  const judgements: Record<number, Judgement> = {}
+  for (const w of p.words) judgements[w.word_index] = { is_error: w.is_error, error_tag: w.error_tag }
+  const insertions: Record<number, string[]> = {}
+  for (const i of [...p.insertions].sort((a, b) => a.position_within_slot - b.position_within_slot)) {
+    ;(insertions[i.after_word_index] ??= []).push(i.inserted_text)
+  }
+  return {
+    marks: { first: p.first_word_mark_seconds, last: p.last_word_mark_seconds, boundary: p.boundary_60s_mark_seconds },
+    judgements,
+    insertions,
+  }
+}
 
-export function Layer2() {
+/** `edit`: change already-submitted work and send it to an admin as an update request. */
+export function Layer2({ edit = false }: { edit?: boolean }) {
   const { taskId } = useParams()
   const navigate = useNavigate()
-  const { task, loading, lost, setTask } = useWorkspaceTask(taskId, 'layer_2')
+  const workspace = useWorkspaceTask(taskId, 'layer_2', !edit)
+  const { setTask } = workspace
   const [marks, setMarks] = useState<Marks>(NO_MARKS)
   const [judgements, setJudgements] = useState<Record<number, Judgement>>({})
   const [insertions, setInsertions] = useState<Record<number, string[]>>({})
@@ -40,6 +59,19 @@ export function Layer2() {
   const [tags, setTags] = useState<ErrorTag[] | null>(null)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  const [note, setNote] = useState('')
+  const editing = useEditTask(edit ? taskId : undefined, 'layer_2', (payload) => {
+    const p = payload as Layer2Payload
+    const state = fromPayload(p)
+    setMarks(state.marks)
+    setJudgements(state.judgements)
+    setInsertions(state.insertions)
+    setRecited(p.recited)
+    setSpeechDifficulty(p.speech_difficulty)
+  })
+  const task = edit ? editing.task : workspace.task
+  const lost = edit ? null : workspace.lost
+  const loading = edit ? editing.loading : workspace.loading
   const waveRef = useRef<WaveformHandle>(null)
   const autoBoundaryDone = useRef(false)
 
@@ -50,8 +82,9 @@ export function Layer2() {
       .catch(() => setTags(DEFAULT_ERROR_TAGS))
   }, [])
 
+  // No autosave while editing submitted work: drafts belong to a live checkout.
   const draft = useTaskDraft<Draft>(
-    task?.id,
+    edit ? undefined : task?.id,
     { marks, judgements, insertions, recited, speechDifficulty },
     (saved) => {
       setMarks({ ...NO_MARKS, ...saved.marks })
@@ -64,8 +97,12 @@ export function Layer2() {
       setRecited(Boolean(saved.recited))
       setSpeechDifficulty(Boolean(saved.speechDifficulty))
     },
-    !lost,
+    !lost && !edit,
   )
+
+  useEffect(() => {
+    if (editing.data?.pending) setNote(editing.data.pending.note ?? '')
+  }, [editing.data])
 
   // Auto-set 60s boundary one minute after first-word mark.
   useEffect(() => {
@@ -80,7 +117,7 @@ export function Layer2() {
 
   // Heartbeat every 60s while working so lease does not hit 0 while listening.
   useEffect(() => {
-    if (!task?.id || lost) return
+    if (!task?.id || lost || edit) return
     const tick = () => {
       void api.heartbeat(task.id).then((r) => {
         if (r.lease_expires_at && setTask) {
@@ -91,7 +128,7 @@ export function Layer2() {
     tick()
     const id = window.setInterval(tick, 60_000)
     return () => window.clearInterval(id)
-  }, [task?.id, lost, setTask])
+  }, [task?.id, lost, edit, setTask])
 
   const tokenCount = task?.tokens?.length ?? 0
 
@@ -126,13 +163,10 @@ export function Layer2() {
     }
   }
 
-  async function submit() {
-    if (!task?.tokens) return
-    setBusy(true)
-    setError(null)
-    const body = {
+  function buildBody() {
+    return {
       ...marksPayload(marks),
-      words: task.tokens.map((t) => {
+      words: (task?.tokens ?? []).map((t) => {
         const j = judgements[t.word_index] ?? DEFAULT_OK
         return {
           word_index: t.word_index,
@@ -150,8 +184,14 @@ export function Layer2() {
       recited,
       speech_difficulty: speechDifficulty,
     }
+  }
+
+  async function submit() {
+    if (!task?.tokens) return
+    setBusy(true)
+    setError(null)
     try {
-      await api.submit(task.id, 'layer_2', body)
+      await api.submit(task.id, 'layer_2', buildBody())
       draft.discard()
       navigate('/queue', { state: { flash: 'Layer 2 scoring submitted. Thank you!' } })
     } catch (err) {
@@ -160,11 +200,36 @@ export function Layer2() {
     }
   }
 
-  if (loading || !tags || (task && !draft.restored)) return <p className="muted">Loading task…</p>
+  async function sendUpdate() {
+    if (!task?.tokens) return
+    setBusy(true)
+    setError(null)
+    try {
+      await api.sendUpdateRequest(task.id, buildBody(), note.trim() || null)
+      navigate('/queue', { state: { flash: 'Update request sent. An admin will review your changes.' } })
+    } catch (err) {
+      setError(errorMessage(err))
+      setBusy(false)
+    }
+  }
+
+  async function withdrawUpdate() {
+    if (!task || !window.confirm('Withdraw your update request? Your submission stays as it is.')) return
+    setBusy(true)
+    try {
+      await api.withdrawUpdateRequest(task.id)
+      navigate('/queue', { state: { flash: 'Update request withdrawn.' } })
+    } catch (err) {
+      setError(errorMessage(err))
+      setBusy(false)
+    }
+  }
+
+  if (loading || !tags || (task && !edit && !draft.restored)) return <p className="muted">Loading task…</p>
   if (!task?.tokens) {
     return (
       <>
-        <Alert kind="error">{lost ?? 'This task has no passage words.'}</Alert>
+        <Alert kind="error">{(edit ? editing.error : lost) ?? 'This task has no passage words.'}</Alert>
         <Link to="/queue">Back to my queue</Link>
       </>
     )
@@ -180,16 +245,30 @@ export function Layer2() {
   return (
     <>
       <div className="workspace-head">
-        <TaskTopBar
-          task={task}
-          title="Layer 2 · Word-by-word scoring"
-          canSubmit={canSubmit}
-          busy={busy}
-          hint={hint}
-          onRelease={release}
-          onSubmit={submit}
-          saveState={draft.state}
-        />
+        {edit && editing.data ? (
+          <EditTopBar
+            data={editing.data}
+            title="Layer 2 · Word-by-word scoring"
+            canSend={canSubmit}
+            busy={busy}
+            hint={hint}
+            note={note}
+            onNote={setNote}
+            onSend={sendUpdate}
+            onWithdraw={withdrawUpdate}
+          />
+        ) : (
+          <TaskTopBar
+            task={task}
+            title="Layer 2 · Word-by-word scoring"
+            canSubmit={canSubmit}
+            busy={busy}
+            hint={hint}
+            onRelease={release}
+            onSubmit={submit}
+            saveState={draft.state}
+          />
+        )}
         <Alert kind="error">{lost && <>{lost} <Link to="/queue">Back to my queue</Link></>}</Alert>
         <Alert kind="error">{error}</Alert>
         <div className="panel">

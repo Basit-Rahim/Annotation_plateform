@@ -143,6 +143,9 @@ export interface MyWorkItem {
   duration_seconds?: number | null
   submitted_at?: string | null
   summary?: string | null
+  /** Latest update request on submitted work. */
+  update_request_status?: UpdateRequestStatus | null
+  update_request_review_note?: string | null
 }
 
 export interface MyWorkCounts {
@@ -355,3 +358,71 @@ export const DEFAULT_ERROR_TAGS: ErrorTag[] = [
 
 /** @deprecated Prefer DEFAULT_ERROR_TAGS or api.errorTags(). Kept for older imports. */
 export const ERROR_TAGS = DEFAULT_ERROR_TAGS
+
+// --- update requests: edit submitted work, admin approves ---------------------
+
+export type UpdateRequestStatus = 'pending' | 'approved' | 'rejected' | 'withdrawn'
+
+/** Same shape as the layer's submit body. */
+export interface Layer1Payload {
+  transcript_urdu: string
+  first_word_mark_seconds: number
+  last_word_mark_seconds: number
+  boundary_60s_mark_seconds: number
+}
+
+export interface Layer2Payload {
+  first_word_mark_seconds: number
+  last_word_mark_seconds: number
+  boundary_60s_mark_seconds: number
+  recited: boolean
+  speech_difficulty: boolean
+  words: { word_index: number; is_error: boolean; error_tag: string | null }[]
+  insertions: { after_word_index: number; inserted_text: string; position_within_slot: number }[]
+}
+
+export type AnnotationPayload = Layer1Payload | Layer2Payload
+
+export interface UpdateRequest {
+  id: string
+  task_id: string
+  layer: Layer
+  status: UpdateRequestStatus
+  note: string | null
+  payload: AnnotationPayload
+  created_at: string
+  updated_at: string
+  reviewed_at: string | null
+  review_note: string | null
+}
+
+export interface EditableTask {
+  task: Task
+  current: AnnotationPayload
+  pending: UpdateRequest | null
+  last_reviewed: UpdateRequest | null
+}
+
+export interface UpdateRequestRow {
+  id: string
+  task_id: string
+  layer: Layer
+  status: UpdateRequestStatus
+  passage_code: string
+  recording_id: string
+  source_ref: string
+  requested_by_email: string
+  note: string | null
+  created_at: string
+  updated_at: string
+  reviewed_by_email: string | null
+  reviewed_at: string | null
+  review_note: string | null
+}
+
+export interface UpdateRequestDetail extends UpdateRequestRow {
+  task: Task
+  passage_urdu: string | null
+  current: AnnotationPayload
+  proposed: AnnotationPayload
+}
