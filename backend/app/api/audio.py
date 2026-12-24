@@ -6,14 +6,14 @@ from pathlib import Path
 
 from fastapi import APIRouter, Depends, HTTPException, Request, status
 from fastapi.responses import Response, StreamingResponse
-from sqlalchemy import select
+from sqlalchemy import and_, or_, select
 from sqlalchemy.orm import Session
 
 from app.auth import get_current_user
 from app.db import get_db
 from app.models import Recording, Task, User
 from app.models._common import utcnow
-from app.models.task import STATUS_CHECKED_OUT
+from app.models.task import STATUS_CHECKED_OUT, STATUS_SUBMITTED
 from app.models.user import ROLE_ADMIN
 from app.services.ingest import storage_dir
 
@@ -79,15 +79,18 @@ def stream_audio(
     if recording is None or recording.withdrawn_at is not None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Recording not found")
     if user.role != ROLE_ADMIN:
-        has_checkout = db.scalar(
+        # A live checkout, or work this annotator submitted (to edit it in an update request).
+        has_access = db.scalar(
             select(Task.id).where(
                 Task.recording_id == recording_id,
                 Task.checked_out_by == user.id,
-                Task.status == STATUS_CHECKED_OUT,
-                Task.lease_expires_at > utcnow(),
-            )
+                or_(
+                    and_(Task.status == STATUS_CHECKED_OUT, Task.lease_expires_at > utcnow()),
+                    Task.status == STATUS_SUBMITTED,
+                ),
+            ).limit(1)
         )
-        if not has_checkout:
+        if not has_access:
             raise HTTPException(status.HTTP_403_FORBIDDEN, "You do not have this recording checked out")
     path = storage_dir() / recording.audio_path
     if not path.is_file():

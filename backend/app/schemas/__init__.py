@@ -236,6 +236,9 @@ class MyWorkItem(BaseModel):
     duration_seconds: float | None = None
     submitted_at: datetime | None = None
     summary: str | None = None
+    # Latest update request on submitted work: pending, approved or rejected.
+    update_request_status: str | None = None
+    update_request_review_note: str | None = None
 
 
 class MyWorkCounts(BaseModel):
@@ -341,3 +344,66 @@ class SubmitOut(BaseModel):
     annotation_id: uuid.UUID
     task_id: uuid.UUID
     status: str
+
+
+# --- update requests ----------------------------------------------------------
+
+UpdateRequestStatus = Literal["pending", "approved", "rejected", "withdrawn"]
+
+
+class UpdateRequestIn(BaseModel):
+    """A proposed replacement for a submitted annotation: the layer's submit body."""
+
+    payload: dict[str, Any]
+    note: str | None = Field(default=None, max_length=2000)
+
+
+class ReviewIn(BaseModel):
+    note: str | None = Field(default=None, max_length=2000)
+
+
+class UpdateRequestOut(BaseModel):
+    id: uuid.UUID
+    task_id: uuid.UUID
+    layer: Layer
+    status: UpdateRequestStatus
+    note: str | None
+    payload: dict[str, Any]
+    created_at: datetime
+    updated_at: datetime
+    reviewed_at: datetime | None = None
+    review_note: str | None = None
+
+
+class EditableTaskOut(BaseModel):
+    """A submitted task opened for editing by the annotator who submitted it."""
+
+    task: TaskOut
+    current: dict[str, Any]
+    pending: UpdateRequestOut | None = None
+    # The most recent reviewed request, so the annotator sees the admin's answer.
+    last_reviewed: UpdateRequestOut | None = None
+
+
+class UpdateRequestRowOut(BaseModel):
+    id: uuid.UUID
+    task_id: uuid.UUID
+    layer: Layer
+    status: UpdateRequestStatus
+    passage_code: str
+    recording_id: uuid.UUID
+    source_ref: str
+    requested_by_email: str
+    note: str | None
+    created_at: datetime
+    updated_at: datetime
+    reviewed_by_email: str | None = None
+    reviewed_at: datetime | None = None
+    review_note: str | None = None
+
+
+class UpdateRequestDetailOut(UpdateRequestRowOut):
+    task: TaskOut
+    passage_urdu: str | None = None
+    current: dict[str, Any]
+    proposed: dict[str, Any]

@@ -86,7 +86,7 @@ def _database():
 
 
 TABLES = (
-    "annotation_layer_2_insertion, annotation_layer_2_word, annotation_layer_2, annotation_layer_1, "
+    "annotation_update_requests, annotation_layer_2_insertion, annotation_layer_2_word, annotation_layer_2, annotation_layer_1, "
     "task_drafts, tasks, recordings, passage_tokens, passages, error_tags, audit_log, users"
 )
 

@@ -11,6 +11,7 @@ from app.models import (
     AnnotationLayer2Word,
     PassageToken,
     Recording,
+    Task,
     User,
 )
 from app.models.task import LAYER_1, LAYER_2
@@ -36,12 +37,17 @@ def _check_normalisable(text: str) -> None:
         raise _invalid(str(exc)) from exc
 
 
-def submit_layer_1(db: Session, user: User, task_id: uuid.UUID, body: Layer1Submit, ip: str | None) -> AnnotationLayer1:
-    task = checkout.lock_own_checkout(db, user, task_id, LAYER_1)
+def validate_layer_1(body: Layer1Submit) -> None:
+    """Every check a Layer 1 submission must pass. Shared with update requests."""
     _check_marks(body)
     if not body.transcript_urdu.strip():
         raise _invalid("The transcript is empty")
     _check_normalisable(body.transcript_urdu)
+
+
+def submit_layer_1(db: Session, user: User, task_id: uuid.UUID, body: Layer1Submit, ip: str | None) -> AnnotationLayer1:
+    task = checkout.lock_own_checkout(db, user, task_id, LAYER_1)
+    validate_layer_1(body)
 
     annotation = AnnotationLayer1(
         task_id=task.id,
@@ -104,8 +110,8 @@ def _check_insertions(body: Layer2Submit, word_count: int) -> None:
         _check_normalisable(ins.inserted_text)
 
 
-def submit_layer_2(db: Session, user: User, task_id: uuid.UUID, body: Layer2Submit, ip: str | None) -> AnnotationLayer2:
-    task = checkout.lock_own_checkout(db, user, task_id, LAYER_2)
+def validate_layer_2(db: Session, task: Task, body: Layer2Submit) -> None:
+    """Every check a Layer 2 submission must pass. Shared with update requests."""
     _check_marks(body)
     passage_id = db.scalar(select(Recording.passage_id).where(Recording.id == task.recording_id))
     word_indices = list(
@@ -117,6 +123,26 @@ def submit_layer_2(db: Session, user: User, task_id: uuid.UUID, body: Layer2Subm
     _check_words(body, word_indices, all_codes=all_codes, error_codes=error_codes, non_error_codes=non_error_codes)
     _check_insertions(body, len(word_indices))
 
+
+def layer_2_words(body: Layer2Submit) -> list[AnnotationLayer2Word]:
+    return [AnnotationLayer2Word(word_index=w.word_index, is_error=w.is_error, error_tag=w.error_tag) for w in body.words]
+
+
+def layer_2_insertions(body: Layer2Submit) -> list[AnnotationLayer2Insertion]:
+    return [
+        AnnotationLayer2Insertion(
+            after_word_index=i.after_word_index,
+            inserted_text=i.inserted_text.strip(),
+            position_within_slot=i.position_within_slot,
+        )
+        for i in body.insertions
+    ]
+
+
+def submit_layer_2(db: Session, user: User, task_id: uuid.UUID, body: Layer2Submit, ip: str | None) -> AnnotationLayer2:
+    task = checkout.lock_own_checkout(db, user, task_id, LAYER_2)
+    validate_layer_2(db, task, body)
+
     annotation = AnnotationLayer2(
         task_id=task.id,
         annotator_id=user.id,
@@ -125,18 +151,8 @@ def submit_layer_2(db: Session, user: User, task_id: uuid.UUID, body: Layer2Subm
         boundary_60s_mark_seconds=body.boundary_60s_mark_seconds,
         recited=body.recited,
         speech_difficulty=body.speech_difficulty,
-        words=[
-            AnnotationLayer2Word(word_index=w.word_index, is_error=w.is_error, error_tag=w.error_tag)
-            for w in body.words
-        ],
-        insertions=[
-            AnnotationLayer2Insertion(
-                after_word_index=i.after_word_index,
-                inserted_text=i.inserted_text.strip(),
-                position_within_slot=i.position_within_slot,
-            )
-            for i in body.insertions
-        ],
+        words=layer_2_words(body),
+        insertions=layer_2_insertions(body),
     )
     db.add(annotation)
     checkout.mark_submitted(task)

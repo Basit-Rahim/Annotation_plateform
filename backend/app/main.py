@@ -6,7 +6,7 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from starlette.middleware.sessions import SessionMiddleware
 
-from app.api import annotations, assignments, audio, auth, export, kobo, passages, recordings, submissions, tasks, taxonomy_api, users
+from app.api import annotations, assignments, audio, auth, export, kobo, passages, recordings, submissions, tasks, taxonomy_api, update_requests, users
 from app.config import get_settings
 from app.db import SessionLocal
 from app.services.checkout import expire_leases
@@ -65,6 +65,7 @@ def create_app() -> FastAPI:
         submissions,
         taxonomy_api,
         kobo,
+        update_requests,
     ):
         app.include_router(module.router)
 
